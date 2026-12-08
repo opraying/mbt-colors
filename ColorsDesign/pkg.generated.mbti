@@ -36,9 +36,19 @@ pub fn meets_wcag_aa(@Colors.Rgba, @Colors.Rgba, large_text? : Bool) -> Bool
 
 pub fn meets_wcag_aaa(@Colors.Rgba, @Colors.Rgba, large_text? : Bool) -> Bool
 
+pub let on_fill_dark_text_min_apca_gain : Double
+
+pub let on_fill_dark_text_min_oklch_l : Double
+
+pub fn pick_on_fill(@Colors.Color) -> @Colors.Color
+
+pub fn prefers_dark_on_fill(@Colors.Rgba) -> Bool
+
 pub fn relative_luminance(@Colors.Rgba) -> Double
 
 pub fn simulate_cvd(@Colors.Rgba, ColorVisionDeficiency, severity? : Double) -> @Colors.Rgba
+
+pub fn solve_fill_pair(@Colors.Color, min_ratio? : Double, min_apca? : Double) -> FillPair
 
 pub fn solve_for_contrast(@Colors.Rgba, @Colors.Rgba, Double, prefer_darker? : Bool) -> @Colors.Rgba
 
@@ -122,6 +132,13 @@ pub fn DynamicColor::new(light~ : @Colors.Color, dark~ : @Colors.Color, high_con
 pub fn DynamicColor::resolve(Self, is_dark? : Bool, high_contrast? : Bool) -> @Colors.Color
 pub impl @json.FromJson for DynamicColor
 pub impl @json.ToJson for DynamicColor
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FillPair {
+  fill : @Colors.Color
+  on : @Colors.Color
+  adjusted : Bool
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Harmony {

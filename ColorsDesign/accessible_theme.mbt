@@ -313,7 +313,8 @@ pub(all) struct SurfaceScheme {
   border_heavy : @Colors.Color
   border_focus : @Colors.Color
   scrim : @Colors.Color
-  // Accent & buttons
+  // Accent & buttons. `accent` and the semantic colors below are the solved
+  // solid fills (see `solve_fill_pair`); the raw hues stay in `seed`.
   accent : @Colors.Color
   on_accent : @Colors.Color
   accent_bg : @Colors.Color
@@ -363,18 +364,126 @@ fn mix_ok(a : @Colors.Color, b : @Colors.Color, t : Double) -> @Colors.Color {
 }
 
 ///|
-fn pick_on_color(bg : @Colors.Color, enforce_wcag : Bool) -> @Colors.Color {
-  let bg_rgba = bg.to_rgba()
-  let white = @Colors.Color::rgb(r=255, g=255, b=255)
-  let near_black = @Colors.Color::rgb(r=16, g=16, b=20)
-  let c_white = wcag_contrast(white.to_rgba(), bg_rgba)
-  let c_black = wcag_contrast(near_black.to_rgba(), bg_rgba)
-  let chosen = if c_white >= c_black { white } else { near_black }
-  if enforce_wcag {
-    ensure_contrast(chosen.to_rgba(), bg_rgba, min_ratio=4.5).to_color()
-  } else {
-    chosen
+/// OKLCH lightness (`0..100`) at or above which a solid fill is considered a
+/// genuinely light color (pastels, bright yellow / lime / amber) that may carry
+/// dark text.
+pub let on_fill_dark_text_min_oklch_l : Double = 76.0
+
+///|
+/// Minimum APCA advantage (`|Lc dark| - |Lc white|`) dark text must have over
+/// white text before a light fill switches to dark text.
+pub let on_fill_dark_text_min_apca_gain : Double = 15.0
+
+///|
+fn on_fill_white() -> @Colors.Color {
+  @Colors.Color::rgb(r=255, g=255, b=255)
+}
+
+///|
+fn on_fill_ink() -> @Colors.Color {
+  @Colors.Color::rgb(r=16, g=16, b=20)
+}
+
+///|
+/// Decide whether a solid fill (`bg`) should carry dark text.
+///
+/// WCAG 2.1 relative luminance weights the green channel at `0.7152`, so a
+/// plain black-vs-white ratio comparison picks black text for mid-lightness
+/// saturated greens, teals, and oranges (`#16a34a`, `#059669`, `#22c55e`),
+/// which reads as dirty and low-contrast. This uses perception instead: dark
+/// text is chosen only when the fill is genuinely light (OKLCH
+/// `L >= on_fill_dark_text_min_oklch_l`) **and** APCA rates dark text clearly
+/// better than white (`>= on_fill_dark_text_min_apca_gain` Lc). Every other
+/// saturated green / blue / violet / red / deep orange prefers white text.
+pub fn prefers_dark_on_fill(bg : @Colors.Rgba) -> Bool {
+  if bg.to_oklch().l < on_fill_dark_text_min_oklch_l {
+    return false
   }
+  let dark_lc = contrast_apca(text=on_fill_ink().to_rgba(), bg~).abs()
+  let white_lc = contrast_apca(text=on_fill_white().to_rgba(), bg~).abs()
+  dark_lc - white_lc >= on_fill_dark_text_min_apca_gain
+}
+
+///|
+/// Pick the perceptually preferred foreground (white or near-black ink) for
+/// text and icons on the solid fill `bg`, without touching the fill. See
+/// `prefers_dark_on_fill` for the rule and `solve_fill_pair` for the variant
+/// that also guarantees contrast.
+pub fn pick_on_fill(bg : @Colors.Color) -> @Colors.Color {
+  if prefers_dark_on_fill(bg.to_rgba()) {
+    on_fill_ink()
+  } else {
+    on_fill_white()
+  }
+}
+
+///|
+/// A solid fill and the foreground that sits on it, solved together.
+#derive(Eq, Debug)
+pub(all) struct FillPair {
+  /// The fill, possibly nudged in OKLCH lightness from the requested color.
+  fill : @Colors.Color
+  /// White or near-black ink.
+  on : @Colors.Color
+  /// Whether `fill` differs from the requested color.
+  adjusted : Bool
+}
+
+///|
+fn fill_pair_passes(
+  fill : @Colors.Color,
+  on : @Colors.Color,
+  min_ratio : Double,
+  min_apca : Double,
+) -> Bool {
+  let f = fill.to_rgba()
+  let o = on.to_rgba()
+  wcag_contrast(o, f) >= min_ratio &&
+  contrast_apca(text=o, bg=f).abs() >= min_apca
+}
+
+///|
+/// Solve a solid fill together with its foreground.
+///
+/// The foreground is chosen perceptually (`pick_on_fill`). When that pairing
+/// misses `min_ratio` (WCAG 2.1) or `min_apca` (`|Lc|`), the **fill** moves
+/// in OKLCH lightness — darker under white text, lighter under dark text —
+/// by the smallest amount that satisfies both, keeping hue and chroma (gamut
+/// mapped). The text color is never swapped, so a green button keeps white
+/// text and becomes a slightly deeper green instead of turning black-on-green.
+pub fn solve_fill_pair(
+  fill : @Colors.Color,
+  min_ratio~ : Double = 4.5,
+  min_apca~ : Double = 60.0,
+) -> FillPair {
+  let on = pick_on_fill(fill)
+  if fill_pair_passes(fill, on, min_ratio, min_apca) {
+    return { fill, on, adjusted: false, }
+  }
+  let dark_text = on != on_fill_white()
+  let ok = fill.to_rgba().to_oklch()
+  // `pass` is the lightness known to satisfy both floors (the far end of the
+  // range), `fail` the seed lightness. Bisect toward the seed.
+  let mut pass = if dark_text { 100.0 } else { 0.0 }
+  let mut fail = ok.l
+  let mut best = if dark_text {
+    on_fill_white()
+  } else {
+    @Colors.Color::rgb(r=0, g=0, b=0)
+  }
+  for _ in 0..<24 {
+    let mid = 0.5 * (pass + fail)
+    let cand = @ColorsBlend.to_srgb_gamut(
+      @Colors.WideColor::from_oklch({ ..ok, l: mid, }),
+    ).to_color()
+    if fill_pair_passes(cand, on, min_ratio, min_apca) {
+      best = cand
+      pass = mid
+    } else {
+      fail = mid
+    }
+  }
+  { fill: best, on, adjusted: true, }
 }
 
 ///|
@@ -390,10 +499,18 @@ fn ensure_or_keep(
   let fg_rgba = fg.to_rgba()
   let bg_rgba = bg.to_rgba()
   if wcag_contrast(fg_rgba, bg_rgba) >= min_ratio {
-    fg
-  } else {
-    solve_for_contrast(fg_rgba, bg_rgba, min_ratio).to_color()
+    return fg
   }
+  // The bisection can settle a hair below the floor and 8-bit quantization
+  // (`to_color`) can shave a little more, so verify the quantized color and
+  // aim progressively higher.
+  for bump in [0.0, 0.02, 0.06, 0.15, 0.3] {
+    let solved = solve_for_contrast(fg_rgba, bg_rgba, min_ratio + bump).to_color()
+    if wcag_contrast(solved.to_rgba(), bg_rgba) >= min_ratio {
+      return solved
+    }
+  }
+  ensure_contrast(fg_rgba, bg_rgba, min_ratio=min_ratio + 0.05).to_color()
 }
 
 ///|
@@ -500,7 +617,19 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
   }
 
   // Accent & buttons
-  let on_accent = pick_on_color(accent, seed.enforce_wcag)
+  // Solid fills are solved together with their foreground: the text color is
+  // picked perceptually and, under `enforce_wcag`, the fill itself is nudged
+  // in OKLCH lightness until the pair is readable. Soft backgrounds, accent
+  // text, and the scales below keep deriving from the raw seed hues.
+  let solve_fill = fn(c : @Colors.Color) -> (@Colors.Color, @Colors.Color) {
+    if seed.enforce_wcag {
+      let p = solve_fill_pair(c)
+      (p.fill, p.on)
+    } else {
+      (c, pick_on_fill(c))
+    }
+  }
+  let (accent_fill, on_accent) = solve_fill(accent)
   let accent_bg = if seed.is_dark {
     mix_ok(surface, accent, (0.18 + c * 0.06).min(0.35))
   } else {
@@ -516,7 +645,7 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
   } else {
     mix_ok(surface, accent, (0.18 + c * 0.06).min(0.34))
   }
-  let button_primary = accent
+  let button_primary = accent_fill
   let on_button_primary = on_accent
   let button_secondary = elevated_secondary
   let on_button_secondary = ensure_or_keep(
@@ -528,7 +657,7 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
 
   // Semantic accents + soft backgrounds + WCAG-guaranteed foregrounds
   let success = seed.success
-  let on_success = pick_on_color(success, seed.enforce_wcag)
+  let (success_fill, on_success) = solve_fill(success)
   let success_soft = mix_ok(
     surface,
     success,
@@ -539,7 +668,7 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
     },
   )
   let warning = seed.warning
-  let on_warning = pick_on_color(warning, seed.enforce_wcag)
+  let (warning_fill, on_warning) = solve_fill(warning)
   let warning_soft = mix_ok(
     surface,
     warning,
@@ -550,7 +679,7 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
     },
   )
   let danger = seed.danger
-  let on_danger = pick_on_color(danger, seed.enforce_wcag)
+  let (danger_fill, on_danger) = solve_fill(danger)
   let danger_soft = mix_ok(
     surface,
     danger,
@@ -561,7 +690,7 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
     },
   )
   let info = seed.info
-  let on_info = pick_on_color(info, seed.enforce_wcag)
+  let (info_fill, on_info) = solve_fill(info)
   let info_soft = mix_ok(surface, info, if seed.is_dark { 0.22 } else { 0.14 })
   let selection = accent.with_alpha(if seed.is_dark { 0.32 } else { 0.24 })
 
@@ -614,7 +743,7 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
     border_heavy,
     border_focus,
     scrim,
-    accent,
+    accent: accent_fill,
     on_accent,
     accent_bg,
     accent_bg_hover,
@@ -623,16 +752,16 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
     on_button_primary,
     button_secondary,
     on_button_secondary,
-    success,
+    success: success_fill,
     on_success,
     success_soft,
-    warning,
+    warning: warning_fill,
     on_warning,
     warning_soft,
-    danger,
+    danger: danger_fill,
     on_danger,
     danger_soft,
-    info,
+    info: info_fill,
     on_info,
     info_soft,
     selection,

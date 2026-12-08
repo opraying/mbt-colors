@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+- Fixed unreadable black text on saturated solid fills (`ColorsDesign/accessible_theme.mbt`). The private `pick_on_color` compared black and white by WCAG 2.1 ratio only; WCAG 2.1 weights the green channel at `0.7152`, so mid-lightness green / teal / cyan / orange buttons (`#16a34a`, `#059669`, `#22c55e`, `#f97316`) got near-black text.
+  - New `prefers_dark_on_fill` / `pick_on_fill`: dark ink only when the fill is genuinely light (OKLCH `L >= on_fill_dark_text_min_oklch_l` = 76) **and** APCA rates dark text at least `on_fill_dark_text_min_apca_gain` (15 Lc) better than white; everything else gets white.
+  - New `solve_fill_pair` / `FillPair`: when the preferred pairing misses the WCAG ratio or APCA `|Lc|` floor, the **fill** moves in OKLCH lightness (hue and chroma kept, gamut mapped) by the smallest sufficient amount; the text color is never swapped.
+  - `generate_surface_scheme`: `accent`, `button_primary`, `success`, `warning`, `danger`, and `info` are now the solved fills when `enforce_wcag` is on (raw hues stay in `seed`; soft backgrounds, `text_accent`, `selection`, and the scales still derive from the raw seed). **Behavior change:** e.g. a `#22c55e` accent now paints buttons `#00893c` with white text instead of `#22c55e` with black text.
+- Fixed `generate_surface_scheme` leaving `text_accent` / `border_focus` a hair under their WCAG floor after 8-bit quantization for some hues (e.g. `#059669` at 4.48:1, `#f97316` focus ring at 2.9996:1); the solved color is now verified after quantization.
+
 ## 0.4.0
 - Added Stripe-inspired Accessible Color System + Codex parametric surface theme kernel in `ColorsDesign/accessible_theme.mbt`:
   - `solve_for_contrast`, `default_accessible_targets`, `generate_accessible_scale`, `AccessibleScale`, `AccessibleScaleStep`, `hsl_naive_scale`, and `contrast_matrix` (OKLCH lightness binary search targeting exact WCAG contrast ratios across arbitrary hues).
