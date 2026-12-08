@@ -366,11 +366,12 @@ fn cam16_jch_to_xyz_precomputed(
 }
 
 ///|
-/// Solve `(hue, chroma, tone)` -> in-gamut sRGB linear RGB for a given `chroma`,
-/// using safeguarded secant interpolation on `y(J)` (~5 iterations vs 24 for bisection).
+/// Solve `(hue, chroma, tone)` -> `(r, g, b, solved_j)` using warm-started
+/// safeguarded secant interpolation on `y(J)` (~3 iterations with warm start).
 fn solve_lin_srgb_for_j(
   chroma : Double,
   target_y : Double,
+  j_guess : Double,
   h_sin : Double,
   h_cos : Double,
   p1 : Double,
@@ -378,15 +379,16 @@ fn solve_lin_srgb_for_j(
   inv_cz : Double,
   inv_fl100 : Double,
   vc : ViewingConditions,
-) -> (Double, Double, Double)? {
+) -> (Double, Double, Double, Double)? {
   let mut lo = 0.0
   let mut hi = 100.0
   let mut y_lo = 0.0
   let mut y_hi = 100.0
-  let mut best_lin : (Double, Double, Double)? = None
-  for iter in 0..<14 {
-    // Safeguarded secant interpolation (falls back to midpoint every 4th iter or near boundary).
-    let mid = if iter % 4 != 3 && y_hi - y_lo > 1.0e-6 {
+  let mut best_lin : (Double, Double, Double, Double)? = None
+  for iter in 0..<12 {
+    let mid = if iter == 0 && j_guess > 0.5 && j_guess < 99.5 {
+      j_guess
+    } else if iter % 4 != 3 && y_hi - y_lo > 1.0e-6 {
       let sec = lo + (target_y - y_lo) * (hi - lo) / (y_hi - y_lo)
       let margin = (hi - lo) * 0.1
       if sec > lo + margin && sec < hi - margin {
@@ -400,7 +402,7 @@ fn solve_lin_srgb_for_j(
     let (x, y, z) = cam16_jch_to_xyz_precomputed(
       mid, chroma, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100, vc,
     )
-    if (y - target_y).abs() < 0.01 {
+    if (y - target_y).abs() < 0.015 {
       let (r, g, b) = xyz100_to_lin_srgb(x, y, z)
       let eps = 1.0e-4
       if r >= -eps &&
@@ -410,7 +412,7 @@ fn solve_lin_srgb_for_j(
         b >= -eps &&
         b <= 1.0 + eps {
         best_lin = Some(
-          (r.max(0.0).min(1.0), g.max(0.0).min(1.0), b.max(0.0).min(1.0)),
+          (r.max(0.0).min(1.0), g.max(0.0).min(1.0), b.max(0.0).min(1.0), mid),
         )
       }
       break
@@ -452,12 +454,13 @@ pub fn Hct::to_rgba(self : Hct) -> @Colors.Rgba {
   let inv_alpha_scale = 1.0 / @math.pow(1.64 - @math.pow(0.29, vc.n), 0.73)
   let inv_cz = 1.0 / (vc.c * vc.z)
   let inv_fl100 = 100.0 / vc.fl
-  // Fast path: requested chroma is already in gamut.
+  // Fast path: requested chroma is already in gamut (warm-started at J ≈ tone).
   match
     solve_lin_srgb_for_j(
-      chroma, target_y, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100, vc,
+      chroma, target_y, tone, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100,
+      vc,
     ) {
-    Some((r, g, b)) =>
+    Some((r, g, b, _)) =>
       return @Colors.Rgba::new(
         @Colors.linear_to_srgb(r),
         @Colors.linear_to_srgb(g),
@@ -465,19 +468,22 @@ pub fn Hct::to_rgba(self : Hct) -> @Colors.Rgba {
       )
     None => ()
   }
-  // Binary search maximum achievable chroma in [0, chroma].
+  // Binary search maximum achievable chroma in [0, chroma] with warm-started J.
   let mut lo = 0.0
   let mut hi = chroma
+  let mut j_guess = tone
   let gray_lin = (target_y / 100.0).max(0.0).min(1.0)
   let mut best = (gray_lin, gray_lin, gray_lin)
-  for _ in 0..<13 {
+  for _ in 0..<12 {
     let mid = (lo + hi) * 0.5
     match
       solve_lin_srgb_for_j(
-        mid, target_y, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100, vc,
+        mid, target_y, j_guess, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100,
+        vc,
       ) {
-      Some(lin) => {
-        best = lin
+      Some((r, g, b, solved_j)) => {
+        best = (r, g, b)
+        j_guess = solved_j
         lo = mid
       }
       None => hi = mid

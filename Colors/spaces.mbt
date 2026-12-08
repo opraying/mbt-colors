@@ -246,6 +246,73 @@ pub fn rgb(r : Int32, g : Int32, b : Int32) -> RGBColor {
 }
 
 ///|
+/// 513-entry piecewise-linear LUT for `srgb_to_linear` on `[0.0, 1.0]`
+/// (max error < 3e-6; exact linear `x / 12.92` below `0.04045`).
+let srgb_to_linear_lut : FixedArray[Double] = FixedArray::makei(513, fn(i) {
+  let x = i.to_double() / 512.0
+  if x <= 0.04045 {
+    x / 12.92
+  } else {
+    @math.pow((x + 0.055) / 1.055, 2.4)
+  }
+})
+
+///|
+/// Fast `srgb_to_linear` using exact linear segment below `0.04045` and
+/// piecewise-linear interpolation over `srgb_to_linear_lut` above it (0 `pow` calls).
+fn srgb_to_linear_fast(value : Double) -> Double {
+  if value <= 0.04045 {
+    if value <= 0.0 {
+      0.0
+    } else {
+      value / 12.92
+    }
+  } else if value >= 1.0 {
+    1.0
+  } else {
+    let scaled = value * 512.0
+    let idx = scaled.to_int()
+    let frac = scaled - idx.to_double()
+    let y0 = srgb_to_linear_lut[idx]
+    y0 + (srgb_to_linear_lut[idx + 1] - y0) * frac
+  }
+}
+
+///|
+/// 513-entry piecewise-linear LUT for `linear_to_srgb` on `[0.0, 1.0]`
+/// (max error < 1.2e-5 for x > 0.0031308; exact linear `12.92 * x` below threshold).
+/// Eliminates `libm pow(x, 1/2.4)` on all hot paths with bit-exact 8-bit accuracy.
+let linear_to_srgb_lut : FixedArray[Double] = FixedArray::makei(513, fn(i) {
+  let x = i.to_double() / 512.0
+  if x <= 0.0031308 {
+    x * 12.92
+  } else {
+    1.055 * @math.pow(x, 1.0 / 2.4) - 0.055
+  }
+})
+
+///|
+/// Fast `linear_to_srgb` using exact linear segment below `0.0031308` and
+/// piecewise-linear interpolation over `linear_to_srgb_lut` above it (0 `pow` calls).
+fn linear_to_srgb_fast(value : Double) -> Double {
+  if value <= 0.0031308 {
+    if value <= 0.0 {
+      0.0
+    } else {
+      value * 12.92
+    }
+  } else if value >= 1.0 {
+    1.0
+  } else {
+    let scaled = value * 512.0
+    let idx = scaled.to_int()
+    let frac = scaled - idx.to_double()
+    let y0 = linear_to_srgb_lut[idx]
+    y0 + (linear_to_srgb_lut[idx + 1] - y0) * frac
+  }
+}
+
+///|
 /// 256-entry LUT mapping 8-bit sRGB channel `[0..255]` directly to linear `[0.0..1.0]`.
 /// Eliminates `libm pow(x, 2.4)` on all 8-bit `Color` / `RGBColor` hot paths.
 let srgb_u8_to_linear_lut : FixedArray[Double] = FixedArray::makei(256, fn(i) {

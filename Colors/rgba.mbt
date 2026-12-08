@@ -454,9 +454,9 @@ pub fn oklab_to_rgba(ok : Oklab) -> Rgba {
   let g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
   let b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
   Rgba::new(
-    linear_to_srgb(clamp01(r)),
-    linear_to_srgb(clamp01(g)),
-    linear_to_srgb(clamp01(b)),
+    linear_to_srgb_fast(clamp01(r)),
+    linear_to_srgb_fast(clamp01(g)),
+    linear_to_srgb_fast(clamp01(b)),
     a=ok.alpha,
   )
 }

@@ -337,21 +337,21 @@ pub fn Color::lerp_oklab(self : Color, other : Color, t : Double) -> Color {
   let lc = l_ * l_ * l_
   let mc = m_ * m_ * m_
   let sc = s_ * s_ * s_
-  let r = (linear_to_srgb(
+  let r = (linear_to_srgb_fast(
       clamp01(4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc),
     ) *
     255.0 +
     0.5)
     .to_int()
     .reinterpret_as_uint()
-  let g = (linear_to_srgb(
+  let g = (linear_to_srgb_fast(
       clamp01(-1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc),
     ) *
     255.0 +
     0.5)
     .to_int()
     .reinterpret_as_uint()
-  let b = (linear_to_srgb(
+  let b = (linear_to_srgb_fast(
       clamp01(-0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc),
     ) *
     255.0 +

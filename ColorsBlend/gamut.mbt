@@ -60,6 +60,13 @@ pub fn to_gamut(
   let rad = ok.h * @math.PI / 180.0
   let cos_h = @math.cos(rad)
   let sin_h = @math.sin(rad)
+  // Gamma transfer functions are strictly monotonic with f(0)=0, f(1)=1,
+  // so checking in-gamut in linear space avoids 3× pow(x, 1/2.4) per iteration!
+  let check_space : @Colors.ColorSpace = match target {
+    @Colors.Srgb => @Colors.LinearSrgb
+    @Colors.DisplayP3 => @Colors.LinearDisplayP3
+    _ => target
+  }
   let mut lo = 0.0
   let mut hi = ok.c
   for _ in 0..<14 {
@@ -73,7 +80,7 @@ pub fn to_gamut(
       b: mid * sin_h,
       alpha: ok.a,
     }
-    let cand = @Colors.WideColor::from_oklab(cur_ok, target~)
+    let cand = @Colors.WideColor::from_oklab(cur_ok, target=check_space)
     if cand.in_gamut() {
       lo = mid
     } else {
@@ -81,7 +88,7 @@ pub fn to_gamut(
         let clipped = clip_wide(cand)
         let de = delta_e_ok_oklab(cur_ok, clipped.to_oklab())
         if de < jnd && jnd - de < eps {
-          return clipped
+          return clip_wide(clipped.to_space(target))
         }
       }
       hi = mid

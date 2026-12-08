@@ -675,9 +675,9 @@ pub fn cmyk_to_rgba(cmyk : Cmyk) -> Rgba {
 /// Direct linear sRGB -> CIE Lab (D50) using pre-multiplied Bradford D65->D50 matrix
 /// (saves a full 3x3 matrix multiply + WideColor struct round-trip per `to_lab()` call).
 pub fn rgba_to_lab(rgb : Rgba) -> Lab {
-  let r = srgb_to_linear(clamp01(rgb.r))
-  let g = srgb_to_linear(clamp01(rgb.g))
-  let b = srgb_to_linear(clamp01(rgb.b))
+  let r = srgb_to_linear_fast(clamp01(rgb.r))
+  let g = srgb_to_linear_fast(clamp01(rgb.g))
+  let b = srgb_to_linear_fast(clamp01(rgb.b))
   let x50 = 0.436065742824811 * r +
     0.3851514688337912 * g +
     0.14307845442264197 * b

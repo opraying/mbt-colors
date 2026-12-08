@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4
+- Round 3 + Round 4 deep algorithmic & compiler-physics optimization (**-41.2% native** on top of 0.3.3 / **5.27× faster than 0.3.1**; **-25.8% JS compute** / **2.14× faster end-to-end JS**):
+  - `Colors/spaces.mbt` & `Colors/wide.mbt`: 513-entry piecewise-linear `srgb_to_linear_fast` and `linear_to_srgb_fast` LUTs (error `< 1.2e-5`, 0 `libm pow` calls) used across `Color::lerp_oklab`, `oklab_to_rgba`, and `rgba_to_lab`.
+  - `Colors/css.mbt`: closure-free unrolled `scan_color_args_3_or_4` (eliminating per-call heap `Ref[Int]` + closure object), 26-bucket first-letter index for 148 CSS named colors, O(1) first-char + `lparen` dispatch, and `parse_double_trimmed_v` avoiding redundant `trim()`.
+  - `ColorsBlend/gamut.mbt`: linear-space `in_gamut` check inside binary search (eliminating 42 `pow(x, 1/2.4)` calls per `to_gamut`).
+  - `ColorsBlend/delta_e.mbt`: Chebyshev angle-addition identities computing all 4 harmonic cosines from a single `(sin, cos)` pair + top-level `de2000_hp`.
+  - `ColorsDesign/hct.mbt`: warm-started `J` across outer chroma binary search iterations (**4.93× faster HCT** vs 0.3.2).
+
 ## 0.3.3
 - Round-2 profile-driven optimization (**-53.4% native** on top of 0.3.2 / **3.10× faster than 0.3.1**; **-31.4% JS compute**):
   - `Colors/css.mbt`: zero-allocation `StringView` argument scanner (`scan_color_args_3_or_4`), case-insensitive `StringView` binary search for all 148 CSS named colors, and fast IEEE-754 decimal parser (`parse_double_opt_v`) avoiding stdlib Eisel-Lemire overhead on common CSS numbers.

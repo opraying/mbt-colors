@@ -36,12 +36,20 @@ fn pow7(x : Double) -> Double {
 }
 
 ///|
+fn de2000_hp(bv : Double, ap : Double) -> Double {
+  if bv == 0.0 && ap == 0.0 {
+    0.0
+  } else {
+    wrap360(@math.atan2(bv, ap) * 57.29577951308232)
+  }
+}
+
+///|
 /// Industry-standard CIEDE2000 perceptual color difference.
 pub fn delta_e_2000(a : @Colors.Rgba, b : @Colors.Rgba) -> Double {
   let l1 = a.to_lab()
   let l2 = b.to_lab()
-  let deg2rad = @math.PI / 180.0
-  let rad2deg = 180.0 / @math.PI
+  let deg2rad = 0.017453292519943295
   let c1 = (l1.a * l1.a + l1.b * l1.b).sqrt()
   let c2 = (l2.a * l2.a + l2.b * l2.b).sqrt()
   let c_bar = (c1 + c2) * 0.5
@@ -51,18 +59,12 @@ pub fn delta_e_2000(a : @Colors.Rgba, b : @Colors.Rgba) -> Double {
   let a2p = (1.0 + g) * l2.a
   let c1p = (a1p * a1p + l1.b * l1.b).sqrt()
   let c2p = (a2p * a2p + l2.b * l2.b).sqrt()
-  let hp = fn(bv : Double, ap : Double) -> Double {
-    if bv == 0.0 && ap == 0.0 {
-      0.0
-    } else {
-      wrap360(@math.atan2(bv, ap) * rad2deg)
-    }
-  }
-  let h1p = hp(l1.b, a1p)
-  let h2p = hp(l2.b, a2p)
+  let h1p = de2000_hp(l1.b, a1p)
+  let h2p = de2000_hp(l2.b, a2p)
   let dlp = l2.l - l1.l
   let dcp = c2p - c1p
-  let dhp_deg = if c1p * c2p == 0.0 {
+  let c12p = c1p * c2p
+  let dhp_deg = if c12p == 0.0 {
     0.0
   } else {
     let diff = h2p - h1p
@@ -74,10 +76,10 @@ pub fn delta_e_2000(a : @Colors.Rgba, b : @Colors.Rgba) -> Double {
       diff + 360.0
     }
   }
-  let dhp = 2.0 * (c1p * c2p).sqrt() * @math.sin(dhp_deg * 0.5 * deg2rad)
+  let dhp = 2.0 * c12p.sqrt() * @math.sin(dhp_deg * 0.5 * deg2rad)
   let lp_bar = (l1.l + l2.l) * 0.5
   let cp_bar = (c1p + c2p) * 0.5
-  let hp_bar = if c1p * c2p == 0.0 {
+  let hp_bar = if c12p == 0.0 {
     h1p + h2p
   } else if (h1p - h2p).abs() <= 180.0 {
     (h1p + h2p) * 0.5
@@ -86,12 +88,26 @@ pub fn delta_e_2000(a : @Colors.Rgba, b : @Colors.Rgba) -> Double {
   } else {
     (h1p + h2p - 360.0) * 0.5
   }
+  // Compute all 4 harmonic cosines via Chebyshev identities from a single (sin, cos) pair.
+  let h_rad = hp_bar * deg2rad
+  let c1h = @math.cos(h_rad)
+  let s1h = @math.sin(h_rad)
+  let c2h = 2.0 * c1h * c1h - 1.0
+  let s2h = 2.0 * s1h * c1h
+  let c3h = 4.0 * c1h * c1h * c1h - 3.0 * c1h
+  let s3h = 3.0 * s1h - 4.0 * s1h * s1h * s1h
+  let c4h = 2.0 * c2h * c2h - 1.0
+  let s4h = 2.0 * s2h * c2h
+  // cos(h - 30°), cos(2h), cos(3h + 6°), cos(4h - 63°)
+  let cos_h_m30 = c1h * 0.8660254037844387 + s1h * 0.5
+  let cos_3h_p6 = c3h * 0.9945218953682733 - s3h * 0.10452846326765347
+  let cos_4h_m63 = c4h * 0.4539904997395468 + s4h * 0.8910065241883678
   let t = 1.0 -
-    0.17 * @math.cos((hp_bar - 30.0) * deg2rad) +
-    0.24 * @math.cos(2.0 * hp_bar * deg2rad) +
-    0.32 * @math.cos((3.0 * hp_bar + 6.0) * deg2rad) -
-    0.20 * @math.cos((4.0 * hp_bar - 63.0) * deg2rad)
-  let dt_norm = (hp_bar - 275.0) / 25.0
+    0.17 * cos_h_m30 +
+    0.24 * c2h +
+    0.32 * cos_3h_p6 -
+    0.20 * cos_4h_m63
+  let dt_norm = (hp_bar - 275.0) * 0.04
   let dtheta = 30.0 * @math.exp(-(dt_norm * dt_norm))
   let cp_bar7 = pow7(cp_bar)
   let rc = 2.0 * (cp_bar7 / (cp_bar7 + POW_25_7)).sqrt()
