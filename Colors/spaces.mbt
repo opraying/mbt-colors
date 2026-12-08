@@ -183,21 +183,6 @@ pub impl Blend for LUVColor with fn blend(self, other, mix) {
   luv_blend(self, other, mix)
 }
 
-///|
-/// Constants for color space conversions
-let srgb_to_xyz_matrix : Array[Array[Double]] = [
-  [0.4124564, 0.3575761, 0.1804375],
-  [0.2126729, 0.7151522, 0.0721750],
-  [0.0193339, 0.1191920, 0.9503041],
-]
-
-///|
-let xyz_to_srgb_matrix : Array[Array[Double]] = [
-  [3.2404542, -1.5371385, -0.4985314],
-  [-0.9692660, 1.8760108, 0.0415560],
-  [0.0556434, -0.2040259, 1.0572252],
-]
-
 // D65 white point for LUV conversions
 
 ///|
@@ -245,20 +230,6 @@ pub fn linear_to_srgb(value : Double) -> Double {
   } else {
     1.055 * @math.pow(value, 1.0 / 2.4) - 0.055
   }
-}
-
-///|
-/// Matrix multiplication helper for color space conversions.
-fn apply_matrix(
-  matrix : Array[Array[Double]],
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
-  let r = matrix[0][0] * x + matrix[0][1] * y + matrix[0][2] * z
-  let g = matrix[1][0] * x + matrix[1][1] * y + matrix[1][2] * z
-  let b = matrix[2][0] * x + matrix[2][1] * y + matrix[2][2] * z
-  (r, g, b)
 }
 
 // ============================================================================
@@ -325,7 +296,9 @@ fn linear_to_rgb(color : LinearRGBColor) -> RGBColor {
 
 ///|
 fn linear_to_xyz(color : LinearRGBColor) -> XYZColor {
-  let (x, y, z) = apply_matrix(srgb_to_xyz_matrix, color.lr, color.lg, color.lb)
+  let x = 0.4124564 * color.lr + 0.3575761 * color.lg + 0.1804375 * color.lb
+  let y = 0.2126729 * color.lr + 0.7151522 * color.lg + 0.0721750 * color.lb
+  let z = 0.0193339 * color.lr + 0.1191920 * color.lg + 0.9503041 * color.lb
   xyz(x, y, z)
 }
 
@@ -375,7 +348,9 @@ pub fn xyz(x : Double, y : Double, z : Double) -> XYZColor {
 
 ///|
 fn xyz_to_linear(color : XYZColor) -> LinearRGBColor {
-  let (r, g, b) = apply_matrix(xyz_to_srgb_matrix, color.x, color.y, color.z)
+  let r = 3.2404542 * color.x - 1.5371385 * color.y - 0.4985314 * color.z
+  let g = -0.9692660 * color.x + 1.8760108 * color.y + 0.0415560 * color.z
+  let b = 0.0556434 * color.x - 0.2040259 * color.y + 1.0572252 * color.z
   linear_rgb(r, g, b)
 }
 

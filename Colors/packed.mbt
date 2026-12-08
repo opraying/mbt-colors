@@ -52,36 +52,34 @@ pub fn rgba_u32_to_css(rgba : UInt32) -> String {
 }
 
 ///|
-fn u32_hex_byte_lower(n : UInt32) -> String {
+fn write_hex_byte(buf : StringBuilder, n : UInt32, upper : Bool) -> Unit {
+  let base = if upper { 55 } else { 87 }
   let hi = (n >> 4) & 0xFU
   let lo = n & 0xFU
-  let hex_ch = fn(d : UInt32) -> Char {
-    if d < 10U {
-      Int32::unsafe_to_char(48 + d.reinterpret_as_int())
-    } else {
-      Int32::unsafe_to_char(87 + d.reinterpret_as_int())
-    }
-  }
-  let buf = StringBuilder()
-  buf.write_char(hex_ch(hi))
-  buf.write_char(hex_ch(lo))
-  buf.to_string()
+  buf.write_char(
+    Int32::unsafe_to_char(
+      if hi < 10U {
+        48 + hi.reinterpret_as_int()
+      } else {
+        base + hi.reinterpret_as_int()
+      },
+    ),
+  )
+  buf.write_char(
+    Int32::unsafe_to_char(
+      if lo < 10U {
+        48 + lo.reinterpret_as_int()
+      } else {
+        base + lo.reinterpret_as_int()
+      },
+    ),
+  )
 }
 
 ///|
-fn u32_hex_byte_upper(n : UInt32) -> String {
-  let hi = (n >> 4) & 0xFU
-  let lo = n & 0xFU
-  let hex_ch = fn(d : UInt32) -> Char {
-    if d < 10U {
-      Int32::unsafe_to_char(48 + d.reinterpret_as_int())
-    } else {
-      Int32::unsafe_to_char(55 + d.reinterpret_as_int())
-    }
-  }
-  let buf = StringBuilder()
-  buf.write_char(hex_ch(hi))
-  buf.write_char(hex_ch(lo))
+fn u32_hex_byte_lower(n : UInt32) -> String {
+  let buf = StringBuilder(capacity=2)
+  write_hex_byte(buf, n, false)
   buf.to_string()
 }
 
@@ -92,15 +90,15 @@ pub fn rgba_u32_to_hex(rgba : UInt32) -> String {
   let g = (rgba >> 16) & 0xFFU
   let b = (rgba >> 8) & 0xFFU
   let a = rgba & 0xFFU
-  if a == 255U {
-    "#" + u32_hex_byte_lower(r) + u32_hex_byte_lower(g) + u32_hex_byte_lower(b)
-  } else {
-    "#" +
-    u32_hex_byte_lower(r) +
-    u32_hex_byte_lower(g) +
-    u32_hex_byte_lower(b) +
-    u32_hex_byte_lower(a)
+  let buf = StringBuilder(capacity=if a == 255U { 7 } else { 9 })
+  buf.write_char('#')
+  write_hex_byte(buf, r, false)
+  write_hex_byte(buf, g, false)
+  write_hex_byte(buf, b, false)
+  if a != 255U {
+    write_hex_byte(buf, a, false)
   }
+  buf.to_string()
 }
 
 ///|
@@ -227,14 +225,15 @@ pub fn Color::to_hex(self : Color) -> String {
   let g = (self.packed >> 16) & 0xFFU
   let b = (self.packed >> 8) & 0xFFU
   let a = self.packed & 0xFFU
-  let body = u32_hex_byte_upper(r) +
-    u32_hex_byte_upper(g) +
-    u32_hex_byte_upper(b)
-  if a == 255U {
-    "#" + body
-  } else {
-    "#" + body + u32_hex_byte_upper(a)
+  let buf = StringBuilder(capacity=if a == 255U { 7 } else { 9 })
+  buf.write_char('#')
+  write_hex_byte(buf, r, true)
+  write_hex_byte(buf, g, true)
+  write_hex_byte(buf, b, true)
+  if a != 255U {
+    write_hex_byte(buf, a, true)
   }
+  buf.to_string()
 }
 
 ///|
