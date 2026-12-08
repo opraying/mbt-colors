@@ -1,0 +1,7 @@
+import {
+  "moonbitlang/core/math",
+  "opraying/colors/Colors",
+  "opraying/colors/ColorsBlend",
+}
+
+supported_targets = "native+wasm+js"

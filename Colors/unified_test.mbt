@@ -106,3 +106,34 @@ test "Color lerp, lerp_oklab, and WCAG contrast ratio" {
   let mid_ok = black.lerp_oklab(white, 0.5)
   assert_true(mid_ok.r() > 90 && mid_ok.r() < 120)
 }
+
+///|
+test "WideColor Display P3, Extended sRGB, Rec2020, HWB, CMYK, Lab, LCH, and CSS color()" {
+  let p3 = @Colors.WideColor::parse("color(display-p3 1 0.5 0)").unwrap()
+  assert_eq(p3.space, @Colors.DisplayP3)
+  assert_eq(p3.in_gamut(), true)
+  let srgb = p3.to_space(@Colors.Srgb)
+  assert_true(srgb.c0 > 1.0) // out of sRGB gamut
+  assert_eq(srgb.in_gamut(), false)
+  let back_p3 = srgb.to_space(@Colors.DisplayP3)
+  assert_true((back_p3.c0 - 1.0).abs() < 1.0e-4)
+  assert_true((back_p3.c1 - 0.5).abs() < 1.0e-4)
+
+  let c = @Colors.Rgba::from_hex(0x3B82F6)
+  let hwb_rt = c.to_hwb().to_rgba()
+  assert_true(
+    (c.r - hwb_rt.r).abs() < 1.0e-4 && (c.g - hwb_rt.g).abs() < 1.0e-4,
+  )
+  let cmyk_rt = c.to_cmyk().to_rgba()
+  assert_true(
+    (c.r - cmyk_rt.r).abs() < 1.0e-4 && (c.b - cmyk_rt.b).abs() < 1.0e-4,
+  )
+  let lab_rt = c.to_lab().to_rgba()
+  assert_true(
+    (c.r - lab_rt.r).abs() < 1.0e-3 && (c.g - lab_rt.g).abs() < 1.0e-3,
+  )
+  let lch_rt = c.to_lch().to_rgba()
+  assert_true(
+    (c.r - lch_rt.r).abs() < 1.0e-3 && (c.b - lch_rt.b).abs() < 1.0e-3,
+  )
+}

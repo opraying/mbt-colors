@@ -6,9 +6,17 @@ import {
 }
 
 // Values
+pub fn cmyk_to_rgba(Cmyk) -> Rgba
+
 pub fn hsl_to_rgba(Hsl) -> Rgba
 
 pub fn hsv_to_rgba(Hsv) -> Rgba
+
+pub fn hwb_to_rgba(Hwb) -> Rgba
+
+pub fn lab_to_rgba(Lab) -> Rgba
+
+pub fn lch_to_rgba(Lch) -> Rgba
 
 pub fn linear_rgb(Double, Double, Double) -> LinearRGBColor
 
@@ -30,9 +38,17 @@ pub let rgba_black : Rgba
 
 pub let rgba_clear : Rgba
 
+pub fn rgba_to_cmyk(Rgba) -> Cmyk
+
 pub fn rgba_to_hsl(Rgba) -> Hsl
 
 pub fn rgba_to_hsv(Rgba) -> Hsv
+
+pub fn rgba_to_hwb(Rgba) -> Hwb
+
+pub fn rgba_to_lab(Rgba) -> Lab
+
+pub fn rgba_to_lch(Rgba) -> Lch
 
 pub fn rgba_to_oklab(Rgba) -> Oklab
 
@@ -52,9 +68,23 @@ pub fn srgb_to_linear(Double) -> Double
 
 pub fn xyz(Double, Double, Double) -> XYZColor
 
+pub fn xyz_d50_to_d65(Double, Double, Double) -> (Double, Double, Double)
+
+pub fn xyz_d65_to_d50(Double, Double, Double) -> (Double, Double, Double)
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Cmyk {
+  c : Double
+  m : Double
+  y : Double
+  k : Double
+  a : Double
+}
+pub fn Cmyk::to_rgba(Self) -> Rgba
+
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct Color {
   packed : UInt32
@@ -118,6 +148,20 @@ pub fn ColorModel::with_hsv(Self, Hsv) -> Self
 pub fn ColorModel::with_oklch(Self, Oklch) -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) enum ColorSpace {
+  Srgb
+  LinearSrgb
+  ExtendedSrgb
+  DisplayP3
+  LinearDisplayP3
+  A98Rgb
+  ProPhotoRgb
+  Rec2020
+  XyzD65
+  XyzD50
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Hsl {
   h : Double
   s : Double
@@ -134,6 +178,15 @@ pub(all) struct Hsv {
   a : Double
 }
 pub fn Hsv::to_rgba(Self) -> Rgba
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Hwb {
+  h : Double
+  w : Double
+  b : Double
+  a : Double
+}
+pub fn Hwb::to_rgba(Self) -> Rgba
 
 #derive(Eq, @debug.Debug)
 pub struct LUVColor {
@@ -155,6 +208,24 @@ pub impl ToLUV for LUVColor
 pub impl ToLinearRGB for LUVColor
 pub impl ToRGB for LUVColor
 pub impl ToXYZ for LUVColor
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Lab {
+  l : Double
+  a : Double
+  b : Double
+  alpha : Double
+}
+pub fn Lab::to_rgba(Self) -> Rgba
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Lch {
+  l : Double
+  c : Double
+  h : Double
+  alpha : Double
+}
+pub fn Lch::to_rgba(Self) -> Rgba
 
 #derive(Eq, @debug.Debug)
 pub struct LinearRGBColor {
@@ -235,12 +306,16 @@ pub fn Rgba::lerp_oklab(Self, Self, Double) -> Self
 pub fn Rgba::new(Double, Double, Double, a? : Double) -> Self
 pub fn Rgba::output(Self, &Logger) -> Unit
 pub fn Rgba::parse(StringView) -> Self?
+pub fn Rgba::to_cmyk(Self) -> Cmyk
 pub fn Rgba::to_color(Self) -> Color
 pub fn Rgba::to_css(Self) -> String
 pub fn Rgba::to_hex(Self) -> String
 pub fn Rgba::to_hex_rgb(Self) -> String
 pub fn Rgba::to_hsl(Self) -> Hsl
 pub fn Rgba::to_hsv(Self) -> Hsv
+pub fn Rgba::to_hwb(Self) -> Hwb
+pub fn Rgba::to_lab(Self) -> Lab
+pub fn Rgba::to_lch(Self) -> Lch
 pub fn Rgba::to_linear_rgb(Self) -> LinearRGBColor
 pub fn Rgba::to_luv(Self) -> LUVColor
 pub fn Rgba::to_oklab(Self) -> Oklab
@@ -260,6 +335,31 @@ pub impl ToLUV for Rgba
 pub impl ToLinearRGB for Rgba
 pub impl ToRGB for Rgba
 pub impl ToXYZ for Rgba
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WideColor {
+  space : ColorSpace
+  c0 : Double
+  c1 : Double
+  c2 : Double
+  alpha : Double
+}
+pub fn WideColor::display_p3(Double, Double, Double, alpha? : Double) -> Self
+pub fn WideColor::extended_srgb(Double, Double, Double, alpha? : Double) -> Self
+pub fn WideColor::from_color(Color) -> Self
+pub fn WideColor::from_oklab(Oklab, target? : ColorSpace) -> Self
+pub fn WideColor::from_oklch(Oklch, target? : ColorSpace) -> Self
+pub fn WideColor::from_rgba(Rgba) -> Self
+pub fn WideColor::in_gamut(Self, eps? : Double) -> Bool
+pub fn WideColor::new(ColorSpace, Double, Double, Double, alpha? : Double) -> Self
+pub fn WideColor::parse(StringView) -> Self?
+pub fn WideColor::to_color_clipped(Self) -> Color
+pub fn WideColor::to_css(Self) -> String
+pub fn WideColor::to_oklab(Self) -> Oklab
+pub fn WideColor::to_oklch(Self) -> Oklch
+pub fn WideColor::to_rgba_clipped(Self) -> Rgba
+pub fn WideColor::to_space(Self, ColorSpace) -> Self
+pub fn WideColor::to_xyz_d65(Self) -> (Double, Double, Double)
 
 #derive(Eq, @debug.Debug)
 pub struct XYZColor {

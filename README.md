@@ -1,34 +1,15 @@
 # opraying/colors
 
-Zero-FFI pure-MoonBit color library (`native + wasm + js`) shared across the `opraying/*` ecosystem (`holt`, `ui`, `ui-native`, `fabric`, `tailwind`, and `motion`).
+Zero-FFI pure-MoonBit color standard library (`native + wasm + js`) shared across the `opraying/*` ecosystem (`holt`, `ui`, `ui-native`, `fabric`, `tailwind`, and `motion`).
 
-Combines:
-- **Color space conversions & traits** adapted from [`moonbit-community/colors`](https://github.com/moonbit-community/colors) (MIT): `RGBColor`, `LinearRGBColor`, `XYZColor`, `LUVColor`, `ToRGB`, `ToLinearRGB`, `ToXYZ`, `ToLUV`, `Blend`, gamma correction (`srgb_to_linear`, `linear_to_srgb`), and D65 matrices.
-- **Packed `0xRRGGBBAA` `Color`** (unified from `holt/core/color` and `opraying/tailwind/TailwindTokens`) plus zero-allocation `UInt32` helpers (`rgba_u32`, `rgb_u32`, `rgba_u32_with_alpha`, `rgba_u32_to_css`, `rgba_u32_to_hex`).
-- **Normalized `[0.0, 1.0]` `Rgba`** (compatible with `opraying/fabric/Fabric::ColorRGBA`, `opraying/motion/MotionCore::Color`, and `holt/ui/base/state`).
-- **Perceptual & design spaces**: `Hsv`, `Hsl`, `Oklab`, `Oklch`, perceptual `lerp_oklab` / `lerp_linear`, and hue-preserving `ColorModel` for color pickers.
-- **CSS Color 4 parser & formatter**: `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa`, `rgb()`/`rgba()`, `hsl()`/`hsla()`, `oklch()`, `oklab()`, `lab()`, `lch()`, `hwb()`, `color-mix()`, and all 148 standard CSS named colors.
-- **Accessibility**: WCAG 2.1 `relative_luminance` and `contrast_ratio`.
+## Packages
 
-## Quick Start
-
-```moonbit
-// moon.mod
-import {
-  "opraying/colors@0.1.0",
-}
-
-// moon.pkg
-import {
-  "opraying/colors/Colors",
-}
-```
-
-```moonbit
-let c = @Colors.Color::parse("oklch(0.65 0.2 260)").unwrap()
-let mid = c.lerp_oklab(@Colors.Color::from_rgb_hex(0xFF6B6B), 0.5)
-let ratio = mid.contrast_ratio(@Colors.Color::white())
-```
+| Package | Purpose |
+| :--- | :--- |
+| **`opraying/colors/Colors`** | Packed `0xRRGGBBAA` `Color`, normalized `[0,1]` `Rgba`, wide-gamut `WideColor` (`DisplayP3`, `ExtendedSrgb`, `LinearSrgb`, `A98Rgb`, `ProPhotoRgb`, `Rec2020`, `XyzD65`, `XyzD50` + Bradford), `RGBColor`/`LinearRGBColor`/`XYZColor`/`LUVColor` (adapted from `moonbit-community/colors`), `Hsv`/`Hsl`/`Hwb`/`Cmyk`/`Lab`/`Lch`/`Oklab`/`Oklch`, hue-preserving `ColorModel`, CSS Color 4 parser & formatter (`#hex`, `rgb`, `hsl`, `oklch`, `oklab`, `lab`, `lch`, `hwb`, `color(...)`, `color-mix(...)`, 148 named colors). |
+| **`opraying/colors/ColorsBlend`** | CSS Color 4 OKLCH binary-search gamut mapping (`in_gamut`, `to_gamut`, `to_srgb_gamut`, `to_p3_gamut`), multi-space premultiplied `mix` & `Gradient` with 4 `HueInterpolation` policies, Porter-Duff compositing (`alpha_over`, `composite`), all 16 W3C CSS blend modes (`blend_mode`), Delta E (`delta_e_ok`, `delta_e_76`, `delta_e_2000`), and perceptual adjustments (`lighten`, `darken`, `saturate`, `desaturate`, `rotate_hue`, `tint`, `shade`, `tone`, `invert`, `grayscale`). |
+| **`opraying/colors/ColorsDesign`** | WCAG 2.1 (`wcag_contrast`, `wcag_level`, `meets_wcag_aa`, `meets_wcag_aaa`), APCA-W3 (`contrast_apca`), contrast auto-remediation (`ensure_contrast`), Color Vision Deficiency simulation (`simulate_cvd`), OKLCH 50–950 & Tonal scales, color harmonies, and cross-platform `DynamicColor` (Light / Dark / High-Contrast). |
+| **`opraying/colors/ColorsTerm`** | Terminal / TUI color quantization (24-bit TrueColor, xterm-256, ANSI-16) and SGR escape sequence formatting. |
 
 ## Build & Test
 

@@ -848,9 +848,70 @@ fn parse_named_css_color(lower : String) -> UInt32? {
 }
 
 ///|
+fn parse_color_space_fn(s : String) -> WideColor? {
+  let inner = match s.strip_prefix("color(") {
+    Some(r) =>
+      match r.strip_suffix(")") {
+        Some(x) => x.to_owned()
+        None => return None
+      }
+    None => return None
+  }
+  let parts = split_color_args(inner)
+  if parts.length() != 4 && parts.length() != 5 {
+    return None
+  }
+  let space : ColorSpace = match parts[0] {
+    "srgb" => Srgb
+    "srgb-linear" => LinearSrgb
+    "display-p3" => DisplayP3
+    "display-p3-linear" => LinearDisplayP3
+    "a98-rgb" => A98Rgb
+    "prophoto-rgb" => ProPhotoRgb
+    "rec2020" => Rec2020
+    "xyz" | "xyz-d65" => XyzD65
+    "xyz-d50" => XyzD50
+    _ => return None
+  }
+  let c0 = match parse_unit_or_pct(parts[1], 1.0) {
+    Some(v) => v
+    None => return None
+  }
+  let c1 = match parse_unit_or_pct(parts[2], 1.0) {
+    Some(v) => v
+    None => return None
+  }
+  let c2 = match parse_unit_or_pct(parts[3], 1.0) {
+    Some(v) => v
+    None => return None
+  }
+  let alpha = if parts.length() == 5 {
+    match parse_alpha_channel(parts[4]) {
+      Some(v) => v.to_double() / 255.0
+      None => return None
+    }
+  } else {
+    1.0
+  }
+  Some(WideColor::new(space, c0, c1, c2, alpha~))
+}
+
+///|
+/// Parse a CSS Color 4 `color(<space> c0 c1 c2 [/ alpha])` string or any standard CSS color
+/// into a `WideColor` (preserving wide-gamut coordinates for `color(...)`).
+pub fn WideColor::parse(s : StringView) -> WideColor? {
+  let t = s.to_owned().trim().to_owned()
+  let lower = t.to_lower()
+  if lower.has_prefix("color(") {
+    return parse_color_space_fn(lower)
+  }
+  parse_css_color(s).map(fn(u) { WideColor::from_color(Color::from_packed(u)) })
+}
+
+///|
 /// Parse a CSS Color 4 string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`,
 /// `rgb(...)`, `rgba(...)`, `hsl(...)`, `hsla(...)`, `oklch(...)`, `oklab(...)`,
-/// `lab(...)`, `lch(...)`, `hwb(...)`, `color-mix(...)`, and CSS named colors)
+/// `lab(...)`, `lch(...)`, `hwb(...)`, `color(...)`, `color-mix(...)`, and CSS named colors)
 /// into packed `0xRRGGBBAA`.
 pub fn parse_css_color(s : StringView) -> UInt32? {
   let t = s.to_owned().trim().to_owned()
@@ -885,6 +946,9 @@ pub fn parse_css_color(s : StringView) -> UInt32? {
   }
   if lower.has_prefix("hwb(") {
     return parse_hwb_fn(lower)
+  }
+  if lower.has_prefix("color(") {
+    return parse_color_space_fn(lower).map(fn(w) { w.to_color_clipped().packed })
   }
   if lower.has_prefix("color-mix(") {
     return parse_color_mix_fn(lower)

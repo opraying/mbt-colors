@@ -1,0 +1,90 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/colors/ColorsDesign"
+
+import {
+  "moonbitlang/core/debug",
+  "opraying/colors/Colors",
+}
+
+// Values
+pub fn contrast_apca(text~ : @Colors.Rgba, bg~ : @Colors.Rgba) -> Double
+
+pub fn ensure_contrast(@Colors.Rgba, @Colors.Rgba, min_ratio? : Double) -> @Colors.Rgba
+
+pub fn generate_scale_50_950(@Colors.Rgba) -> Scale50To950
+
+pub fn generate_tonal_scale(@Colors.Rgba, Array[Double]) -> Array[@Colors.Color]
+
+pub fn harmony(@Colors.Rgba, Harmony) -> Array[@Colors.Rgba]
+
+pub fn meets_wcag_aa(@Colors.Rgba, @Colors.Rgba, large_text? : Bool) -> Bool
+
+pub fn meets_wcag_aaa(@Colors.Rgba, @Colors.Rgba, large_text? : Bool) -> Bool
+
+pub fn relative_luminance(@Colors.Rgba) -> Double
+
+pub fn simulate_cvd(@Colors.Rgba, ColorVisionDeficiency, severity? : Double) -> @Colors.Rgba
+
+pub fn wcag_contrast(@Colors.Rgba, @Colors.Rgba) -> Double
+
+pub fn wcag_level(@Colors.Rgba, @Colors.Rgba) -> WcagLevel
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ColorVisionDeficiency {
+  Protanopia
+  Deuteranopia
+  Tritanopia
+  Achromatopsia
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DynamicColor {
+  light : @Colors.Color
+  dark : @Colors.Color
+  high_contrast_light : @Colors.Color?
+  high_contrast_dark : @Colors.Color?
+}
+pub fn DynamicColor::fixed(@Colors.Color) -> Self
+pub fn DynamicColor::new(light~ : @Colors.Color, dark~ : @Colors.Color, high_contrast_light? : @Colors.Color, high_contrast_dark? : @Colors.Color) -> Self
+pub fn DynamicColor::resolve(Self, is_dark? : Bool, high_contrast? : Bool) -> @Colors.Color
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Harmony {
+  Complementary
+  Analogous
+  Triadic
+  SplitComplementary
+  Tetradic
+  Square
+  Monochromatic
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Scale50To950 {
+  s50 : @Colors.Color
+  s100 : @Colors.Color
+  s200 : @Colors.Color
+  s300 : @Colors.Color
+  s400 : @Colors.Color
+  s500 : @Colors.Color
+  s600 : @Colors.Color
+  s700 : @Colors.Color
+  s800 : @Colors.Color
+  s900 : @Colors.Color
+  s950 : @Colors.Color
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WcagLevel {
+  Fail
+  AaLarge
+  Aa
+  Aaa
+}
+
+// Type aliases
+
+// Traits
