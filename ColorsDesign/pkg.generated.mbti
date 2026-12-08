@@ -3,10 +3,13 @@ package "opraying/colors/ColorsDesign"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "opraying/colors/Colors",
 }
 
 // Values
+pub fn cam16_jch_to_xyz(Double, Double, Double, vc? : ViewingConditions) -> (Double, Double, Double)
+
 pub fn contrast_apca(text~ : @Colors.Rgba, bg~ : @Colors.Rgba) -> Double
 
 pub fn ensure_contrast(@Colors.Rgba, @Colors.Rgba, min_ratio? : Double) -> @Colors.Rgba
@@ -16,6 +19,8 @@ pub fn generate_scale_50_950(@Colors.Rgba) -> Scale50To950
 pub fn generate_tonal_scale(@Colors.Rgba, Array[Double]) -> Array[@Colors.Color]
 
 pub fn harmony(@Colors.Rgba, Harmony) -> Array[@Colors.Rgba]
+
+pub fn lstar_from_y(Double) -> Double
 
 pub fn meets_wcag_aa(@Colors.Rgba, @Colors.Rgba, large_text? : Bool) -> Bool
 
@@ -29,9 +34,28 @@ pub fn wcag_contrast(@Colors.Rgba, @Colors.Rgba) -> Double
 
 pub fn wcag_level(@Colors.Rgba, @Colors.Rgba) -> WcagLevel
 
+pub fn y_from_lstar(Double) -> Double
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Cam16 {
+  hue : Double
+  chroma : Double
+  j : Double
+  q : Double
+  m : Double
+  s : Double
+  jstar : Double
+  astar : Double
+  bstar : Double
+}
+pub fn Cam16::distance(Self, Self) -> Double
+pub fn Cam16::from_color(@Colors.Color, vc? : ViewingConditions) -> Self
+pub fn Cam16::from_rgba(@Colors.Rgba, vc? : ViewingConditions) -> Self
+pub fn Cam16::from_xyz(Double, Double, Double, vc? : ViewingConditions) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum ColorVisionDeficiency {
   Protanopia
@@ -50,6 +74,8 @@ pub(all) struct DynamicColor {
 pub fn DynamicColor::fixed(@Colors.Color) -> Self
 pub fn DynamicColor::new(light~ : @Colors.Color, dark~ : @Colors.Color, high_contrast_light? : @Colors.Color, high_contrast_dark? : @Colors.Color) -> Self
 pub fn DynamicColor::resolve(Self, is_dark? : Bool, high_contrast? : Bool) -> @Colors.Color
+pub impl @json.FromJson for DynamicColor
+pub impl @json.ToJson for DynamicColor
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Harmony {
@@ -61,6 +87,18 @@ pub(all) enum Harmony {
   Square
   Monochromatic
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Hct {
+  hue : Double
+  chroma : Double
+  tone : Double
+}
+pub fn Hct::from_color(@Colors.Color) -> Self
+pub fn Hct::from_rgba(@Colors.Rgba) -> Self
+pub fn Hct::new(Double, Double, Double) -> Self
+pub fn Hct::to_color(Self) -> @Colors.Color
+pub fn Hct::to_rgba(Self) -> @Colors.Rgba
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Scale50To950 {
@@ -76,6 +114,31 @@ pub(all) struct Scale50To950 {
   s900 : @Colors.Color
   s950 : @Colors.Color
 }
+
+#derive(Eq, @debug.Debug)
+pub struct TonalPalette {
+  hue : Double
+  chroma : Double
+}
+pub fn TonalPalette::from_color(@Colors.Color) -> Self
+pub fn TonalPalette::from_hue_and_chroma(Double, Double) -> Self
+pub fn TonalPalette::tone(Self, Double) -> @Colors.Color
+
+#derive(Eq, @debug.Debug)
+pub struct ViewingConditions {
+  n : Double
+  aw : Double
+  nbb : Double
+  ncb : Double
+  c : Double
+  nc : Double
+  rgb_d : (Double, Double, Double)
+  fl : Double
+  fl_root : Double
+  z : Double
+}
+pub fn ViewingConditions::default() -> Self
+pub fn ViewingConditions::make(white_point~ : (Double, Double, Double), adapting_luminance~ : Double, background_lstar~ : Double, surround~ : Double, discounting_illuminant~ : Bool) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WcagLevel {

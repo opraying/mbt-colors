@@ -149,3 +149,49 @@ pub fn DynamicColor::resolve(
     self.light
   }
 }
+
+///|
+pub impl ToJson for DynamicColor with fn to_json(self) {
+  let obj : Map[String, Json] = Map([])
+  obj["light"] = Json::string(self.light.to_hex())
+  obj["dark"] = Json::string(self.dark.to_hex())
+  match self.high_contrast_light {
+    Some(c) => obj["high_contrast_light"] = Json::string(c.to_hex())
+    None => ()
+  }
+  match self.high_contrast_dark {
+    Some(c) => obj["high_contrast_dark"] = Json::string(c.to_hex())
+    None => ()
+  }
+  Json::object(obj)
+}
+
+///|
+pub impl @json.FromJson for DynamicColor with fn from_json(json, path) {
+  match json {
+    Object(m) => {
+      let light : @Colors.Color = match m.get("light") {
+        Some(v) => @json.from_json(v, path=path.add_key("light"))
+        None => raise @json.JsonDecodeError((path, "missing field 'light'"))
+      }
+      let dark : @Colors.Color = match m.get("dark") {
+        Some(v) => @json.from_json(v, path=path.add_key("dark"))
+        None => raise @json.JsonDecodeError((path, "missing field 'dark'"))
+      }
+      let high_contrast_light : @Colors.Color? = match
+        m.get("high_contrast_light") {
+        Some(v) =>
+          Some(@json.from_json(v, path=path.add_key("high_contrast_light")))
+        None => None
+      }
+      let high_contrast_dark : @Colors.Color? = match
+        m.get("high_contrast_dark") {
+        Some(v) =>
+          Some(@json.from_json(v, path=path.add_key("high_contrast_dark")))
+        None => None
+      }
+      { light, dark, high_contrast_light, high_contrast_dark, }
+    }
+    _ => raise @json.JsonDecodeError((path, "expected DynamicColor object"))
+  }
+}

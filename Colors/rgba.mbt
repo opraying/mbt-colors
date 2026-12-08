@@ -197,6 +197,85 @@ pub fn Rgba::to_css(self : Rgba) -> String {
 }
 
 ///|
+/// Format as CSS `hsl(h s% l% [/ alpha])`.
+pub fn Rgba::to_css_hsl(self : Rgba) -> String {
+  let hsl = self.to_hsl()
+  let r2 = fn(v : Double) -> Double { (v * 100.0).round() / 100.0 }
+  let a = (clamp01(self.a) * 1000.0).round() / 1000.0
+  if a >= 1.0 {
+    "hsl(\{r2(hsl.h)} \{r2(hsl.s)}% \{r2(hsl.l)}%)"
+  } else {
+    "hsl(\{r2(hsl.h)} \{r2(hsl.s)}% \{r2(hsl.l)}% / \{a})"
+  }
+}
+
+///|
+/// Format as CSS `oklch(l c h [/ alpha])`.
+pub fn Rgba::to_css_oklch(self : Rgba) -> String {
+  let ok = self.to_oklch()
+  let r4 = fn(v : Double) -> Double { (v * 10000.0).round() / 10000.0 }
+  let r2 = fn(v : Double) -> Double { (v * 100.0).round() / 100.0 }
+  let a = (clamp01(self.a) * 1000.0).round() / 1000.0
+  if a >= 1.0 {
+    "oklch(\{r4(ok.l / 100.0)} \{r4(ok.c)} \{r2(ok.h)})"
+  } else {
+    "oklch(\{r4(ok.l / 100.0)} \{r4(ok.c)} \{r2(ok.h)} / \{a})"
+  }
+}
+
+///|
+/// Format as CSS `oklab(l a b [/ alpha])`.
+pub fn Rgba::to_css_oklab(self : Rgba) -> String {
+  let ok = self.to_oklab()
+  let r4 = fn(v : Double) -> Double { (v * 10000.0).round() / 10000.0 }
+  let a = (clamp01(self.a) * 1000.0).round() / 1000.0
+  if a >= 1.0 {
+    "oklab(\{r4(ok.l)} \{r4(ok.a)} \{r4(ok.b)})"
+  } else {
+    "oklab(\{r4(ok.l)} \{r4(ok.a)} \{r4(ok.b)} / \{a})"
+  }
+}
+
+///|
+/// Format as CSS `lab(l a b [/ alpha])`.
+pub fn Rgba::to_css_lab(self : Rgba) -> String {
+  let lab = self.to_lab()
+  let r2 = fn(v : Double) -> Double { (v * 100.0).round() / 100.0 }
+  let a = (clamp01(self.a) * 1000.0).round() / 1000.0
+  if a >= 1.0 {
+    "lab(\{r2(lab.l)} \{r2(lab.a)} \{r2(lab.b)})"
+  } else {
+    "lab(\{r2(lab.l)} \{r2(lab.a)} \{r2(lab.b)} / \{a})"
+  }
+}
+
+///|
+/// Format as CSS `lch(l c h [/ alpha])`.
+pub fn Rgba::to_css_lch(self : Rgba) -> String {
+  let lch = self.to_lch()
+  let r2 = fn(v : Double) -> Double { (v * 100.0).round() / 100.0 }
+  let a = (clamp01(self.a) * 1000.0).round() / 1000.0
+  if a >= 1.0 {
+    "lch(\{r2(lch.l)} \{r2(lch.c)} \{r2(lch.h)})"
+  } else {
+    "lch(\{r2(lch.l)} \{r2(lch.c)} \{r2(lch.h)} / \{a})"
+  }
+}
+
+///|
+/// Format as CSS `hwb(h w% b% [/ alpha])`.
+pub fn Rgba::to_css_hwb(self : Rgba) -> String {
+  let hwb = self.to_hwb()
+  let r2 = fn(v : Double) -> Double { (v * 100.0).round() / 100.0 }
+  let a = (clamp01(self.a) * 1000.0).round() / 1000.0
+  if a >= 1.0 {
+    "hwb(\{r2(hwb.h)} \{r2(hwb.w)}% \{r2(hwb.b)}%)"
+  } else {
+    "hwb(\{r2(hwb.h)} \{r2(hwb.w)}% \{r2(hwb.b)}% / \{a})"
+  }
+}
+
+///|
 /// Linearly interpolate two `Rgba` colors in sRGB space.
 pub fn Rgba::lerp(self : Rgba, other : Rgba, t : Double) -> Rgba {
   let u = clamp01(t)

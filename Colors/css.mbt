@@ -410,7 +410,12 @@ fn parse_oklab_fn(s : String) -> UInt32? {
 }
 
 ///|
-fn cielab_to_u32(l : Double, a : Double, b : Double, alpha : Int32) -> UInt32 {
+fn cielab_to_wide(
+  l : Double,
+  a : Double,
+  b : Double,
+  alpha : Double,
+) -> WideColor {
   let fy = (l + 16.0) / 116.0
   let fx = a / 500.0 + fy
   let fz = fy - b / 200.0
@@ -432,22 +437,122 @@ fn cielab_to_u32(l : Double, a : Double, b : Double, alpha : Int32) -> UInt32 {
   } else {
     (116.0 * fz - 16.0) / kappa
   }
-  // D50 white point
   let x50 = xr * 0.96422
   let y50 = yr * 1.0
   let z50 = zr * 0.82521
-  // Bradford D50 -> D65
-  let x65 = 0.9555766 * x50 - 0.0230393 * y50 + 0.0631636 * z50
-  let y65 = -0.0282895 * x50 + 1.0099416 * y50 + 0.0210077 * z50
-  let z65 = 0.0122982 * x50 - 0.0204830 * y50 + 1.3299098 * z50
-  // XYZ D65 -> linear sRGB
-  let r_lin = 3.2404542 * x65 - 1.5371385 * y65 - 0.4985314 * z65
-  let g_lin = -0.9692660 * x65 + 1.8760108 * y65 + 0.0415560 * z65
-  let b_lin = 0.0556434 * x65 - 0.2040259 * y65 + 1.0572252 * z65
-  let r = (linear_to_srgb(clamp01(r_lin)) * 255.0).round().to_int()
-  let g = (linear_to_srgb(clamp01(g_lin)) * 255.0).round().to_int()
-  let bl = (linear_to_srgb(clamp01(b_lin)) * 255.0).round().to_int()
-  rgba_u32(r, g, bl, a=alpha)
+  let (x65, y65, z65) = xyz_d50_to_d65(x50, y50, z50)
+  WideColor::new(XyzD65, x65, y65, z65, alpha~).to_space(ExtendedSrgb)
+}
+
+///|
+fn cielab_to_u32(l : Double, a : Double, b : Double, alpha : Int32) -> UInt32 {
+  cielab_to_wide(l, a, b, alpha.to_double() / 255.0).to_color_clipped().packed
+}
+
+///|
+fn parse_oklch_wide(s : String) -> WideColor? {
+  let (p0, p1, p2, alpha) = match parse_color_fn_parts(s, "oklch(") {
+    Some(t) => t
+    None => return None
+  }
+  let l = match parse_unit_or_pct(p0, 1.0) {
+    Some(v) => v
+    None => return None
+  }
+  let c = match parse_unit_or_pct(p1, 0.4) {
+    Some(v) => v
+    None => return None
+  }
+  let h_rad = match parse_angle_rad(p2) {
+    Some(v) => v
+    None => return None
+  }
+  Some(
+    WideColor::from_oklab(
+      {
+        l,
+        a: c * @math.cos(h_rad),
+        b: c * @math.sin(h_rad),
+        alpha: alpha.to_double() / 255.0,
+      },
+      target=ExtendedSrgb,
+    ),
+  )
+}
+
+///|
+fn parse_oklab_wide(s : String) -> WideColor? {
+  let (p0, p1, p2, alpha) = match parse_color_fn_parts(s, "oklab(") {
+    Some(t) => t
+    None => return None
+  }
+  let l = match parse_unit_or_pct(p0, 1.0) {
+    Some(v) => v
+    None => return None
+  }
+  let a = match parse_unit_or_pct(p1, 0.4) {
+    Some(v) => v
+    None => return None
+  }
+  let b = match parse_unit_or_pct(p2, 0.4) {
+    Some(v) => v
+    None => return None
+  }
+  Some(
+    WideColor::from_oklab(
+      { l, a, b, alpha: alpha.to_double() / 255.0, },
+      target=ExtendedSrgb,
+    ),
+  )
+}
+
+///|
+fn parse_lab_wide(s : String) -> WideColor? {
+  let (p0, p1, p2, alpha) = match parse_color_fn_parts(s, "lab(") {
+    Some(t) => t
+    None => return None
+  }
+  let l = match parse_unit_or_pct(p0, 100.0) {
+    Some(v) => v
+    None => return None
+  }
+  let a = match parse_unit_or_pct(p1, 125.0) {
+    Some(v) => v
+    None => return None
+  }
+  let b = match parse_unit_or_pct(p2, 125.0) {
+    Some(v) => v
+    None => return None
+  }
+  Some(cielab_to_wide(l, a, b, alpha.to_double() / 255.0))
+}
+
+///|
+fn parse_lch_wide(s : String) -> WideColor? {
+  let (p0, p1, p2, alpha) = match parse_color_fn_parts(s, "lch(") {
+    Some(t) => t
+    None => return None
+  }
+  let l = match parse_unit_or_pct(p0, 100.0) {
+    Some(v) => v
+    None => return None
+  }
+  let c = match parse_unit_or_pct(p1, 150.0) {
+    Some(v) => v
+    None => return None
+  }
+  let h_rad = match parse_angle_rad(p2) {
+    Some(v) => v
+    None => return None
+  }
+  Some(
+    cielab_to_wide(
+      l,
+      c * @math.cos(h_rad),
+      c * @math.sin(h_rad),
+      alpha.to_double() / 255.0,
+    ),
+  )
 }
 
 ///|
@@ -586,7 +691,39 @@ fn parse_mix_item(s : String) -> (UInt32, Double?)? {
 }
 
 ///|
-fn parse_color_mix_fn(s : String) -> UInt32? {
+fn mix_hue_deg(
+  h1_in : Double,
+  h2_in : Double,
+  w2 : Double,
+  spec : String,
+) -> Double {
+  let mut h1 = wrap_deg(h1_in)
+  let mut h2 = wrap_deg(h2_in)
+  let diff = h2 - h1
+  if spec.contains("longer") {
+    if diff > 0.0 && diff < 180.0 {
+      h1 = h1 + 360.0
+    } else if diff > -180.0 && diff <= 0.0 {
+      h2 = h2 + 360.0
+    }
+  } else if spec.contains("increasing") {
+    if h2 < h1 {
+      h2 = h2 + 360.0
+    }
+  } else if spec.contains("decreasing") {
+    if h1 < h2 {
+      h1 = h1 + 360.0
+    }
+  } else if diff > 180.0 {
+    h1 = h1 + 360.0
+  } else if diff < -180.0 {
+    h2 = h2 + 360.0
+  }
+  wrap_deg(h1 + (h2 - h1) * w2)
+}
+
+///|
+fn parse_color_mix_wide(s : String) -> WideColor? {
   let inner = match s.strip_prefix("color-mix(") {
     Some(r) =>
       match r.strip_suffix(")") {
@@ -622,36 +759,128 @@ fn parse_color_mix_fn(s : String) -> UInt32? {
       }
     }
   }
-  if args[0].contains("oklab") || args[0].contains("oklch") {
-    let o1 = rgba_to_oklab(Rgba::from_packed(c1))
-    let o2 = rgba_to_oklab(Rgba::from_packed(c2))
-    let al = o1.alpha * w1 + o2.alpha * w2
-    if al <= 0.0001 {
-      return Some(0x00000000U)
+  let spec = args[0]
+  let r1 = Rgba::from_packed(c1)
+  let r2 = Rgba::from_packed(c2)
+  let al = r1.a * w1 + r2.a * w2
+  if al <= 0.0001 {
+    return Some(WideColor::new(Srgb, 0.0, 0.0, 0.0, alpha=0.0))
+  }
+  let out_a = clamp01(al * alpha_mult)
+  let p1 = r1.a * w1 / al
+  let p2 = r2.a * w2 / al
+  if spec.contains("oklch") {
+    let o1 = r1.to_oklch()
+    let o2 = r2.to_oklch()
+    let h = if o1.c < COLOR_ACHROMATIC {
+      o2.h
+    } else if o2.c < COLOR_ACHROMATIC {
+      o1.h
+    } else {
+      mix_hue_deg(o1.h, o2.h, w2, spec)
     }
-    let l = (o1.l * o1.alpha * w1 + o2.l * o2.alpha * w2) / al
-    let a = (o1.a * o1.alpha * w1 + o2.a * o2.alpha * w2) / al
-    let b = (o1.b * o1.alpha * w1 + o2.b * o2.alpha * w2) / al
     return Some(
-      oklab_to_u32(l, a, b, (clamp01(al * alpha_mult) * 255.0).round().to_int()),
+      WideColor::from_oklch(
+        { l: o1.l * p1 + o2.l * p2, c: o1.c * p1 + o2.c * p2, h, a: out_a, },
+        target=ExtendedSrgb,
+      ),
     )
   }
-  let r1 = ((c1 >> 24) & 0xFFU).reinterpret_as_int().to_double()
-  let g1 = ((c1 >> 16) & 0xFFU).reinterpret_as_int().to_double()
-  let b1 = ((c1 >> 8) & 0xFFU).reinterpret_as_int().to_double()
-  let al1 = (c1 & 0xFFU).reinterpret_as_int().to_double() / 255.0
-  let r2 = ((c2 >> 24) & 0xFFU).reinterpret_as_int().to_double()
-  let g2 = ((c2 >> 16) & 0xFFU).reinterpret_as_int().to_double()
-  let b2 = ((c2 >> 8) & 0xFFU).reinterpret_as_int().to_double()
-  let al2 = (c2 & 0xFFU).reinterpret_as_int().to_double() / 255.0
-  let al = al1 * w1 + al2 * w2
-  if al <= 0.0001 {
-    return Some(0x00000000U)
+  if spec.contains("oklab") {
+    let o1 = r1.to_oklab()
+    let o2 = r2.to_oklab()
+    return Some(
+      WideColor::from_oklab(
+        {
+          l: o1.l * p1 + o2.l * p2,
+          a: o1.a * p1 + o2.a * p2,
+          b: o1.b * p1 + o2.b * p2,
+          alpha: out_a,
+        },
+        target=ExtendedSrgb,
+      ),
+    )
   }
-  let r = ((r1 * al1 * w1 + r2 * al2 * w2) / al).round().to_int()
-  let g = ((g1 * al1 * w1 + g2 * al2 * w2) / al).round().to_int()
-  let b = ((b1 * al1 * w1 + b2 * al2 * w2) / al).round().to_int()
-  Some(rgba_u32(r, g, b, a=(clamp01(al * alpha_mult) * 255.0).round().to_int()))
+  if spec.contains("hsl") {
+    let h1 = r1.to_hsl()
+    let h2 = r2.to_hsl()
+    let h = if h1.s < COLOR_EPS {
+      h2.h
+    } else if h2.s < COLOR_EPS {
+      h1.h
+    } else {
+      mix_hue_deg(h1.h, h2.h, w2, spec)
+    }
+    return Some(
+      WideColor::from_rgba(
+        hsl_to_rgba({
+          h,
+          s: h1.s * p1 + h2.s * p2,
+          l: h1.l * p1 + h2.l * p2,
+          a: out_a,
+        }),
+      ),
+    )
+  }
+  if spec.contains("lch") {
+    let l1 = r1.to_lch()
+    let l2 = r2.to_lch()
+    let h = if l1.c < 1.0e-3 {
+      l2.h
+    } else if l2.c < 1.0e-3 {
+      l1.h
+    } else {
+      mix_hue_deg(l1.h, l2.h, w2, spec)
+    }
+    let rad = wrap_deg(h) * @math.PI / 180.0
+    let c = l1.c * p1 + l2.c * p2
+    return Some(
+      cielab_to_wide(
+        l1.l * p1 + l2.l * p2,
+        c * @math.cos(rad),
+        c * @math.sin(rad),
+        out_a,
+      ),
+    )
+  }
+  if spec.contains("lab") {
+    let l1 = r1.to_lab()
+    let l2 = r2.to_lab()
+    return Some(
+      cielab_to_wide(
+        l1.l * p1 + l2.l * p2,
+        l1.a * p1 + l2.a * p2,
+        l1.b * p1 + l2.b * p2,
+        out_a,
+      ),
+    )
+  }
+  if spec.contains("srgb-linear") {
+    let r = linear_to_srgb(
+      srgb_to_linear(r1.r) * p1 + srgb_to_linear(r2.r) * p2,
+    )
+    let g = linear_to_srgb(
+      srgb_to_linear(r1.g) * p1 + srgb_to_linear(r2.g) * p2,
+    )
+    let b = linear_to_srgb(
+      srgb_to_linear(r1.b) * p1 + srgb_to_linear(r2.b) * p2,
+    )
+    return Some(WideColor::new(Srgb, r, g, b, alpha=out_a))
+  }
+  Some(
+    WideColor::new(
+      Srgb,
+      r1.r * p1 + r2.r * p2,
+      r1.g * p1 + r2.g * p2,
+      r1.b * p1 + r2.b * p2,
+      alpha=out_a,
+    ),
+  )
+}
+
+///|
+fn parse_color_mix_fn(s : String) -> UInt32? {
+  parse_color_mix_wide(s).map(fn(w) { w.to_color_clipped().packed })
 }
 
 ///|
@@ -897,22 +1126,47 @@ fn parse_color_space_fn(s : String) -> WideColor? {
 }
 
 ///|
-/// Parse a CSS Color 4 `color(<space> c0 c1 c2 [/ alpha])` string or any standard CSS color
-/// into a `WideColor` (preserving wide-gamut coordinates for `color(...)`).
+/// Parse any CSS Color 4/5 string into a `WideColor`, preserving wide-gamut coordinates
+/// for `color(...)`, `oklch(...)`, `oklab(...)`, `lab(...)`, `lch(...)`, `color-mix(...)`,
+/// and CSS Color 5 Relative Color Syntax (`from <color>`).
 pub fn WideColor::parse(s : StringView) -> WideColor? {
   let t = s.to_owned().trim().to_owned()
+  if t.length() == 0 {
+    return None
+  }
   let lower = t.to_lower()
+  if lower.contains("(from ") || lower.contains("(from\t") {
+    match parse_relative_color(lower) {
+      Some(w) => return Some(w)
+      None => ()
+    }
+  }
   if lower.has_prefix("color(") {
     return parse_color_space_fn(lower)
+  }
+  if lower.has_prefix("oklch(") {
+    return parse_oklch_wide(lower)
+  }
+  if lower.has_prefix("oklab(") {
+    return parse_oklab_wide(lower)
+  }
+  if lower.has_prefix("lab(") {
+    return parse_lab_wide(lower)
+  }
+  if lower.has_prefix("lch(") {
+    return parse_lch_wide(lower)
+  }
+  if lower.has_prefix("color-mix(") {
+    return parse_color_mix_wide(lower)
   }
   parse_css_color(s).map(fn(u) { WideColor::from_color(Color::from_packed(u)) })
 }
 
 ///|
-/// Parse a CSS Color 4 string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`,
+/// Parse a CSS Color 4/5 string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`,
 /// `rgb(...)`, `rgba(...)`, `hsl(...)`, `hsla(...)`, `oklch(...)`, `oklab(...)`,
-/// `lab(...)`, `lch(...)`, `hwb(...)`, `color(...)`, `color-mix(...)`, and CSS named colors)
-/// into packed `0xRRGGBBAA`.
+/// `lab(...)`, `lch(...)`, `hwb(...)`, `color(...)`, `color-mix(...)`,
+/// Relative Color Syntax `from <color>`, and CSS named colors) into packed `0xRRGGBBAA`.
 pub fn parse_css_color(s : StringView) -> UInt32? {
   let t = s.to_owned().trim().to_owned()
   if t.length() == 0 {
@@ -922,6 +1176,12 @@ pub fn parse_css_color(s : StringView) -> UInt32? {
     return parse_hex_u32(t)
   }
   let lower = t.to_lower()
+  if lower.contains("(from ") || lower.contains("(from\t") {
+    match parse_relative_color(lower) {
+      Some(w) => return Some(w.to_color_clipped().packed)
+      None => return None
+    }
+  }
   match parse_named_css_color(lower) {
     Some(c) => return Some(c)
     None => ()

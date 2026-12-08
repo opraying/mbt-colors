@@ -210,9 +210,9 @@ let d65_white_y : Double = 100.0
 let d65_white_z : Double = 108.883
 
 ///|
-/// Clamp a `Double` between `min` and `max`.
+/// Clamp a `Double` between `min` and `max` (`NaN` maps to `min`).
 fn clamp_d(value : Double, min : Double, max : Double) -> Double {
-  if value < min {
+  if value.is_nan() || value < min {
     min
   } else if value > max {
     max
