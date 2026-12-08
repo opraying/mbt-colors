@@ -263,32 +263,111 @@ pub fn Color::to_rgba(self : Color) -> Rgba {
 /// Linearly interpolate two packed colors in sRGB space (including alpha).
 pub fn Color::lerp(self : Color, other : Color, t : Double) -> Color {
   let u = clamp01(t)
-  let r = (self.r().to_double() + (other.r() - self.r()).to_double() * u)
-    .round()
+  let r0 = self.r()
+  let g0 = self.g()
+  let b0 = self.b()
+  let a0 = self.a()
+  let r = (r0.to_double() + (other.r() - r0).to_double() * u + 0.5)
     .to_int()
-  let g = (self.g().to_double() + (other.g() - self.g()).to_double() * u)
-    .round()
+    .reinterpret_as_uint()
+  let g = (g0.to_double() + (other.g() - g0).to_double() * u + 0.5)
     .to_int()
-  let b = (self.b().to_double() + (other.b() - self.b()).to_double() * u)
-    .round()
+    .reinterpret_as_uint()
+  let b = (b0.to_double() + (other.b() - b0).to_double() * u + 0.5)
     .to_int()
-  let a = (self.a().to_double() + (other.a() - self.a()).to_double() * u)
-    .round()
+    .reinterpret_as_uint()
+  let a = (a0.to_double() + (other.a() - a0).to_double() * u + 0.5)
     .to_int()
-  Color::rgba(r~, g~, b~, a~)
+    .reinterpret_as_uint()
+  { packed: (r << 24) | (g << 16) | (b << 8) | a, }
 }
 
 ///|
 /// Perceptually smooth interpolation in OKLab space (premultiplied alpha).
+/// Uses the 256-entry sRGB->linear LUT to avoid 6 `pow(x, 2.4)` calls.
 pub fn Color::lerp_oklab(self : Color, other : Color, t : Double) -> Color {
-  self.to_rgba().lerp_oklab(other.to_rgba(), t).to_color()
+  let u = clamp01(t)
+  let w1 = 1.0 - u
+  let al1 = self.a().to_double() / 255.0
+  let al2 = other.a().to_double() / 255.0
+  let al = al1 * w1 + al2 * u
+  if al <= 0.0001 {
+    return Color::transparent()
+  }
+  let p1 = al1 * w1 / al
+  let p2 = al2 * u / al
+  let r1 = srgb_u8_to_linear(self.r())
+  let g1 = srgb_u8_to_linear(self.g())
+  let b1 = srgb_u8_to_linear(self.b())
+  let l1_ = @math.cbrt(
+    0.4122214708 * r1 + 0.5363325363 * g1 + 0.0514459929 * b1,
+  )
+  let m1_ = @math.cbrt(
+    0.2119034982 * r1 + 0.6806995451 * g1 + 0.1073969566 * b1,
+  )
+  let s1_ = @math.cbrt(
+    0.0883024619 * r1 + 0.2817188376 * g1 + 0.6299787005 * b1,
+  )
+  let ol1 = 0.2104542553 * l1_ + 0.7936177850 * m1_ - 0.0040720468 * s1_
+  let oa1 = 1.9779984951 * l1_ - 2.4285922050 * m1_ + 0.4505937099 * s1_
+  let ob1 = 0.0259040371 * l1_ + 0.7827717662 * m1_ - 0.8086757660 * s1_
+
+  let r2 = srgb_u8_to_linear(other.r())
+  let g2 = srgb_u8_to_linear(other.g())
+  let b2 = srgb_u8_to_linear(other.b())
+  let l2_ = @math.cbrt(
+    0.4122214708 * r2 + 0.5363325363 * g2 + 0.0514459929 * b2,
+  )
+  let m2_ = @math.cbrt(
+    0.2119034982 * r2 + 0.6806995451 * g2 + 0.1073969566 * b2,
+  )
+  let s2_ = @math.cbrt(
+    0.0883024619 * r2 + 0.2817188376 * g2 + 0.6299787005 * b2,
+  )
+  let ol2 = 0.2104542553 * l2_ + 0.7936177850 * m2_ - 0.0040720468 * s2_
+  let oa2 = 1.9779984951 * l2_ - 2.4285922050 * m2_ + 0.4505937099 * s2_
+  let ob2 = 0.0259040371 * l2_ + 0.7827717662 * m2_ - 0.8086757660 * s2_
+
+  let ol = ol1 * p1 + ol2 * p2
+  let oa = oa1 * p1 + oa2 * p2
+  let ob = ob1 * p1 + ob2 * p2
+  let l_ = ol + 0.3963377774 * oa + 0.2158037573 * ob
+  let m_ = ol - 0.1055613458 * oa - 0.0638541728 * ob
+  let s_ = ol - 0.0894841775 * oa - 1.2914855480 * ob
+  let lc = l_ * l_ * l_
+  let mc = m_ * m_ * m_
+  let sc = s_ * s_ * s_
+  let r = (linear_to_srgb(
+      clamp01(4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc),
+    ) *
+    255.0 +
+    0.5)
+    .to_int()
+    .reinterpret_as_uint()
+  let g = (linear_to_srgb(
+      clamp01(-1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc),
+    ) *
+    255.0 +
+    0.5)
+    .to_int()
+    .reinterpret_as_uint()
+  let b = (linear_to_srgb(
+      clamp01(-0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc),
+    ) *
+    255.0 +
+    0.5)
+    .to_int()
+    .reinterpret_as_uint()
+  let a = (clamp01(al) * 255.0 + 0.5).to_int().reinterpret_as_uint()
+  { packed: (r << 24) | (g << 16) | (b << 8) | a, }
 }
 
 ///|
 /// WCAG 2.1 relative luminance in `[0.0, 1.0]`.
 pub fn Color::relative_luminance(self : Color) -> Double {
-  let lin = self.to_linear_rgb()
-  0.2126 * lin.lr + 0.7152 * lin.lg + 0.0722 * lin.lb
+  0.2126 * srgb_u8_to_linear(self.r()) +
+  0.7152 * srgb_u8_to_linear(self.g()) +
+  0.0722 * srgb_u8_to_linear(self.b())
 }
 
 ///|

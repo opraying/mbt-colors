@@ -17,82 +17,6 @@ fn hex_nibble(code : Int32) -> Int32? {
 }
 
 ///|
-fn hex_byte(s : String, i : Int32) -> Int32? {
-  match (hex_nibble(s[i].to_int()), hex_nibble(s[i + 1].to_int())) {
-    (Some(hi), Some(lo)) => Some((hi << 4) | lo)
-    _ => None
-  }
-}
-
-///|
-fn is_hex_digits(s : String) -> Bool {
-  if s.length() == 0 {
-    return false
-  }
-  for c in s {
-    if hex_nibble(c.to_int()) is None {
-      return false
-    }
-  }
-  true
-}
-
-///|
-fn parse_hex_u32(raw : String) -> UInt32? {
-  let digits = match raw.strip_prefix("#") {
-    Some(rest) => rest.to_owned()
-    None => raw
-  }
-  if !is_hex_digits(digits) {
-    return None
-  }
-  match digits.length() {
-    3 =>
-      match
-        (
-          hex_nibble(digits[0].to_int()),
-          hex_nibble(digits[1].to_int()),
-          hex_nibble(digits[2].to_int()),
-        ) {
-        (Some(r), Some(g), Some(b)) =>
-          Some(rgba_u32((r << 4) | r, (g << 4) | g, (b << 4) | b))
-        _ => None
-      }
-    4 =>
-      match
-        (
-          hex_nibble(digits[0].to_int()),
-          hex_nibble(digits[1].to_int()),
-          hex_nibble(digits[2].to_int()),
-          hex_nibble(digits[3].to_int()),
-        ) {
-        (Some(r), Some(g), Some(b), Some(a)) =>
-          Some(
-            rgba_u32((r << 4) | r, (g << 4) | g, (b << 4) | b, a=(a << 4) | a),
-          )
-        _ => None
-      }
-    6 =>
-      match (hex_byte(digits, 0), hex_byte(digits, 2), hex_byte(digits, 4)) {
-        (Some(r), Some(g), Some(b)) => Some(rgba_u32(r, g, b))
-        _ => None
-      }
-    8 =>
-      match
-        (
-          hex_byte(digits, 0),
-          hex_byte(digits, 2),
-          hex_byte(digits, 4),
-          hex_byte(digits, 6),
-        ) {
-        (Some(r), Some(g), Some(b), Some(a)) => Some(rgba_u32(r, g, b, a~))
-        _ => None
-      }
-    _ => None
-  }
-}
-
-///|
 fn parse_double_opt_c(s : String) -> Double? {
   let t = s.trim().to_owned()
   if t.length() == 0 {
@@ -1163,58 +1087,160 @@ pub fn WideColor::parse(s : StringView) -> WideColor? {
 }
 
 ///|
+fn parse_hex_view(raw : StringView) -> UInt32? {
+  let digits = match raw.strip_prefix("#") {
+    Some(rest) => rest
+    None => raw
+  }
+  let len = digits.length()
+  match len {
+    3 =>
+      match
+        (
+          hex_nibble(digits[0].to_int()),
+          hex_nibble(digits[1].to_int()),
+          hex_nibble(digits[2].to_int()),
+        ) {
+        (Some(r), Some(g), Some(b)) =>
+          Some(
+            (((r << 4) | r).reinterpret_as_uint() << 24) |
+            (((g << 4) | g).reinterpret_as_uint() << 16) |
+            (((b << 4) | b).reinterpret_as_uint() << 8) |
+            0xFFU,
+          )
+        _ => None
+      }
+    4 =>
+      match
+        (
+          hex_nibble(digits[0].to_int()),
+          hex_nibble(digits[1].to_int()),
+          hex_nibble(digits[2].to_int()),
+          hex_nibble(digits[3].to_int()),
+        ) {
+        (Some(r), Some(g), Some(b), Some(a)) =>
+          Some(
+            (((r << 4) | r).reinterpret_as_uint() << 24) |
+            (((g << 4) | g).reinterpret_as_uint() << 16) |
+            (((b << 4) | b).reinterpret_as_uint() << 8) |
+            ((a << 4) | a).reinterpret_as_uint(),
+          )
+        _ => None
+      }
+    6 =>
+      match
+        (
+          hex_nibble(digits[0].to_int()),
+          hex_nibble(digits[1].to_int()),
+          hex_nibble(digits[2].to_int()),
+          hex_nibble(digits[3].to_int()),
+          hex_nibble(digits[4].to_int()),
+          hex_nibble(digits[5].to_int()),
+        ) {
+        (Some(r0), Some(r1), Some(g0), Some(g1), Some(b0), Some(b1)) =>
+          Some(
+            (((r0 << 4) | r1).reinterpret_as_uint() << 24) |
+            (((g0 << 4) | g1).reinterpret_as_uint() << 16) |
+            (((b0 << 4) | b1).reinterpret_as_uint() << 8) |
+            0xFFU,
+          )
+        _ => None
+      }
+    8 =>
+      match
+        (
+          hex_nibble(digits[0].to_int()),
+          hex_nibble(digits[1].to_int()),
+          hex_nibble(digits[2].to_int()),
+          hex_nibble(digits[3].to_int()),
+          hex_nibble(digits[4].to_int()),
+          hex_nibble(digits[5].to_int()),
+          hex_nibble(digits[6].to_int()),
+          hex_nibble(digits[7].to_int()),
+        ) {
+        (
+          Some(r0),
+          Some(r1),
+          Some(g0),
+          Some(g1),
+          Some(b0),
+          Some(b1),
+          Some(a0),
+          Some(a1),
+        ) =>
+          Some(
+            (((r0 << 4) | r1).reinterpret_as_uint() << 24) |
+            (((g0 << 4) | g1).reinterpret_as_uint() << 16) |
+            (((b0 << 4) | b1).reinterpret_as_uint() << 8) |
+            ((a0 << 4) | a1).reinterpret_as_uint(),
+          )
+        _ => None
+      }
+    _ => None
+  }
+}
+
+///|
 /// Parse a CSS Color 4/5 string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`,
 /// `rgb(...)`, `rgba(...)`, `hsl(...)`, `hsla(...)`, `oklch(...)`, `oklab(...)`,
 /// `lab(...)`, `lch(...)`, `hwb(...)`, `color(...)`, `color-mix(...)`,
 /// Relative Color Syntax `from <color>`, and CSS named colors) into packed `0xRRGGBBAA`.
 pub fn parse_css_color(s : StringView) -> UInt32? {
-  let t = s.to_owned().trim().to_owned()
-  if t.length() == 0 {
+  let tv = s.trim()
+  let len = tv.length()
+  if len == 0 {
     return None
   }
-  if t.has_prefix("#") {
-    return parse_hex_u32(t)
+  // Zero-allocation fast path for `#...` hex colors.
+  if tv[0] == '#' {
+    return parse_hex_view(tv)
   }
+  let t = tv.to_owned()
   let lower = t.to_lower()
-  if lower.contains("(from ") || lower.contains("(from\t") {
-    match parse_relative_color(lower) {
-      Some(w) => return Some(w.to_color_clipped().packed)
-      None => return None
+  if lower.contains("(") {
+    if lower.contains("(from ") || lower.contains("(from\t") {
+      match parse_relative_color(lower) {
+        Some(w) => return Some(w.to_color_clipped().packed)
+        None => return None
+      }
     }
+    if lower.has_prefix("rgba(") || lower.has_prefix("rgb(") {
+      return parse_rgb_fn(lower)
+    }
+    if lower.has_prefix("hsla(") || lower.has_prefix("hsl(") {
+      return parse_hsl_fn(lower)
+    }
+    if lower.has_prefix("oklch(") {
+      return parse_oklch_fn(lower)
+    }
+    if lower.has_prefix("oklab(") {
+      return parse_oklab_fn(lower)
+    }
+    if lower.has_prefix("lab(") {
+      return parse_lab_fn(lower)
+    }
+    if lower.has_prefix("lch(") {
+      return parse_lch_fn(lower)
+    }
+    if lower.has_prefix("hwb(") {
+      return parse_hwb_fn(lower)
+    }
+    if lower.has_prefix("color(") {
+      return parse_color_space_fn(lower).map(fn(w) {
+        w.to_color_clipped().packed
+      })
+    }
+    if lower.has_prefix("color-mix(") {
+      return parse_color_mix_fn(lower)
+    }
+    return None
   }
   match parse_named_css_color(lower) {
     Some(c) => return Some(c)
     None => ()
   }
-  if lower.has_prefix("rgba(") || lower.has_prefix("rgb(") {
-    return parse_rgb_fn(lower)
-  }
-  if lower.has_prefix("hsla(") || lower.has_prefix("hsl(") {
-    return parse_hsl_fn(lower)
-  }
-  if lower.has_prefix("oklch(") {
-    return parse_oklch_fn(lower)
-  }
-  if lower.has_prefix("oklab(") {
-    return parse_oklab_fn(lower)
-  }
-  if lower.has_prefix("lab(") {
-    return parse_lab_fn(lower)
-  }
-  if lower.has_prefix("lch(") {
-    return parse_lch_fn(lower)
-  }
-  if lower.has_prefix("hwb(") {
-    return parse_hwb_fn(lower)
-  }
-  if lower.has_prefix("color(") {
-    return parse_color_space_fn(lower).map(fn(w) { w.to_color_clipped().packed })
-  }
-  if lower.has_prefix("color-mix(") {
-    return parse_color_mix_fn(lower)
-  }
-  if is_hex_digits(t) {
-    return parse_hex_u32(t)
+  if len == 3 || len == 4 || len == 6 || len == 8 {
+    return parse_hex_view(tv)
   }
   None
 }

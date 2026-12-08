@@ -246,14 +246,23 @@ pub fn rgb(r : Int32, g : Int32, b : Int32) -> RGBColor {
 }
 
 ///|
+/// 256-entry LUT mapping 8-bit sRGB channel `[0..255]` directly to linear `[0.0..1.0]`.
+/// Eliminates `libm pow(x, 2.4)` on all 8-bit `Color` / `RGBColor` hot paths.
+let srgb_u8_to_linear_lut : FixedArray[Double] = FixedArray::makei(256, fn(i) {
+  srgb_to_linear(i.to_double() / 255.0)
+})
+
+///|
+fn srgb_u8_to_linear(v : Int32) -> Double {
+  srgb_u8_to_linear_lut[v.land(0xFF)]
+}
+
+///|
 fn rgb_to_linear(color : RGBColor) -> LinearRGBColor {
-  let r_norm = color.r.to_double() / 255.0
-  let g_norm = color.g.to_double() / 255.0
-  let b_norm = color.b.to_double() / 255.0
   linear_rgb(
-    srgb_to_linear(r_norm),
-    srgb_to_linear(g_norm),
-    srgb_to_linear(b_norm),
+    srgb_u8_to_linear(color.r),
+    srgb_u8_to_linear(color.g),
+    srgb_u8_to_linear(color.b),
   )
 }
 

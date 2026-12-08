@@ -61,15 +61,19 @@ fn sanitize_deg(deg : Double) -> Double {
 }
 
 ///|
-/// Compute standard sRGB D65 CAM16 viewing conditions (matching Material 3 defaults).
+/// Cached standard sRGB D65 CAM16 viewing conditions (allocated once, zero per-call cost).
+let default_viewing_conditions : ViewingConditions = ViewingConditions::make(
+  white_point=(95.047, 100.0, 108.883),
+  adapting_luminance=200.0 / @math.PI * y_from_lstar(50.0) / 100.0,
+  background_lstar=50.0,
+  surround=2.0,
+  discounting_illuminant=false,
+)
+
+///|
+/// Return standard sRGB D65 CAM16 viewing conditions (matching Material 3 defaults).
 pub fn ViewingConditions::default() -> ViewingConditions {
-  ViewingConditions::make(
-    white_point=(95.047, 100.0, 108.883),
-    adapting_luminance=200.0 / @math.PI * y_from_lstar(50.0) / 100.0,
-    background_lstar=50.0,
-    surround=2.0,
-    discounting_illuminant=false,
-  )
+  default_viewing_conditions
 }
 
 ///|
@@ -321,21 +325,68 @@ pub fn Hct::from_color(c : @Colors.Color) -> Hct {
 }
 
 ///|
+/// Fast inverse CAM16 with precomputed hue trig & `vc_alpha_scale` (eliminates ~1400 trig/pow calls per HCT solve).
+fn cam16_jch_to_xyz_precomputed(
+  j : Double,
+  c : Double,
+  h_sin : Double,
+  h_cos : Double,
+  p1 : Double,
+  inv_alpha_scale : Double,
+  inv_cz : Double,
+  inv_fl100 : Double,
+  vc : ViewingConditions,
+) -> (Double, Double, Double) {
+  let alpha = if c == 0.0 || j == 0.0 { 0.0 } else { c / (j * 0.01).sqrt() }
+  let t = @math.pow(alpha * inv_alpha_scale, 1.0 / 0.9)
+  let ac = vc.aw * @math.pow(j * 0.01, inv_cz)
+  let p2 = ac / vc.nbb
+  let gamma = 23.0 *
+    (p2 + 0.305) *
+    t /
+    (23.0 * p1 + 11.0 * t * h_cos + 108.0 * t * h_sin)
+  let a = gamma * h_cos
+  let b = gamma * h_sin
+  let r_a = (460.0 * p2 + 451.0 * a + 288.0 * b) / 1403.0
+  let g_a = (460.0 * p2 - 891.0 * a - 261.0 * b) / 1403.0
+  let b_a = (460.0 * p2 - 220.0 * a - 6300.0 * b) / 1403.0
+  let inv_resp = fn(v : Double) -> Double {
+    let av = v.abs()
+    let base = (27.13 * av / (400.0 - av)).max(0.0)
+    let sign = if v < 0.0 { -1.0 } else { 1.0 }
+    sign * inv_fl100 * @math.pow(base, 1.0 / 0.42)
+  }
+  let r_f = inv_resp(r_a) / vc.rgb_d.0
+  let g_f = inv_resp(g_a) / vc.rgb_d.1
+  let b_f = inv_resp(b_a) / vc.rgb_d.2
+  let x = 1.86206786 * r_f - 1.01125463 * g_f + 0.14918677 * b_f
+  let y = 0.38752654 * r_f + 0.62144744 * g_f - 0.00897398 * b_f
+  let z = -0.01584150 * r_f - 0.03412294 * g_f + 1.04996444 * b_f
+  (x, y, z)
+}
+
+///|
 /// Solve `(hue, chroma, tone)` -> in-gamut sRGB linear RGB for a given `chroma`,
 /// returning `Some((r, g, b))` if an in-gamut solution exists at `target_y`.
 fn solve_lin_srgb_for_j(
-  hue : Double,
   chroma : Double,
   target_y : Double,
+  h_sin : Double,
+  h_cos : Double,
+  p1 : Double,
+  inv_alpha_scale : Double,
+  inv_cz : Double,
+  inv_fl100 : Double,
   vc : ViewingConditions,
 ) -> (Double, Double, Double)? {
-  // Binary search CAM16 J in [0, 100] so that resulting XYZ.y matches target_y.
   let mut lo = 0.0
   let mut hi = 100.0
   let mut best_lin : (Double, Double, Double)? = None
   for _ in 0..<24 {
     let mid = (lo + hi) * 0.5
-    let (x, y, z) = cam16_jch_to_xyz(mid, chroma, hue, vc~)
+    let (x, y, z) = cam16_jch_to_xyz_precomputed(
+      mid, chroma, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100, vc,
+    )
     let (r, g, b) = xyz100_to_lin_srgb(x, y, z)
     if (y - target_y).abs() < 0.005 {
       let eps = 1.0e-4
@@ -372,14 +423,25 @@ pub fn Hct::to_rgba(self : Hct) -> @Colors.Rgba {
     return @Colors.Rgba::white()
   }
   let target_y = y_from_lstar(tone)
-  let vc = ViewingConditions::default()
+  let vc = default_viewing_conditions
   let chroma = self.chroma.max(0.0)
   if chroma < 0.0001 {
     let g = @Colors.linear_to_srgb((target_y / 100.0).max(0.0).min(1.0))
     return @Colors.Rgba::new(g, g, g)
   }
+  let h_rad = sanitize_deg(self.hue) * @math.PI / 180.0
+  let h_sin = @math.sin(h_rad)
+  let h_cos = @math.cos(h_rad)
+  let e_hue = 0.25 * (@math.cos(h_rad + 2.0) + 3.8)
+  let p1 = e_hue * (50000.0 / 13.0) * vc.nc * vc.ncb
+  let inv_alpha_scale = 1.0 / @math.pow(1.64 - @math.pow(0.29, vc.n), 0.73)
+  let inv_cz = 1.0 / (vc.c * vc.z)
+  let inv_fl100 = 100.0 / vc.fl
   // Fast path: requested chroma is already in gamut.
-  match solve_lin_srgb_for_j(self.hue, chroma, target_y, vc) {
+  match
+    solve_lin_srgb_for_j(
+      chroma, target_y, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100, vc,
+    ) {
     Some((r, g, b)) =>
       return @Colors.Rgba::new(
         @Colors.linear_to_srgb(r),
@@ -395,7 +457,10 @@ pub fn Hct::to_rgba(self : Hct) -> @Colors.Rgba {
   let mut best = (gray_lin, gray_lin, gray_lin)
   for _ in 0..<20 {
     let mid = (lo + hi) * 0.5
-    match solve_lin_srgb_for_j(self.hue, mid, target_y, vc) {
+    match
+      solve_lin_srgb_for_j(
+        mid, target_y, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100, vc,
+      ) {
       Some(lin) => {
         best = lin
         lo = mid

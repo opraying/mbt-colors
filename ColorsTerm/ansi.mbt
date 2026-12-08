@@ -71,35 +71,33 @@ pub fn xterm256_to_color(idx : Int32) -> @Colors.Color {
 }
 
 ///|
+fn nearest_cube(v : Int32) -> (Int32, Int32) {
+  if v <= 47 {
+    (0, 0)
+  } else if v <= 115 {
+    (1, 95)
+  } else if v <= 155 {
+    (2, 135)
+  } else if v <= 195 {
+    (3, 175)
+  } else if v <= 235 {
+    (4, 215)
+  } else {
+    (5, 255)
+  }
+}
+
+///|
 /// Quantize a packed `Color` to the nearest xterm 256-color index (`16..255`).
 pub fn to_xterm256(c : @Colors.Color) -> Int32 {
   let r = c.r()
   let g = c.g()
   let b = c.b()
-  let nearest_cube = fn(v : Int32) -> Int32 {
-    let mut best = 0
-    let mut best_d = 1000000
-    for i in 0..<6 {
-      let d = (v - cube_levels[i]).abs()
-      if d < best_d {
-        best_d = d
-        best = i
-      }
-    }
-    best
-  }
-  let cr = nearest_cube(r)
-  let cg = nearest_cube(g)
-  let cb = nearest_cube(b)
+  let (cr, vr) = nearest_cube(r)
+  let (cg, vg) = nearest_cube(g)
+  let (cb, vb) = nearest_cube(b)
   let cube_idx = 16 + 36 * cr + 6 * cg + cb
-  let cube_d = dist_sq(
-    r,
-    g,
-    b,
-    cube_levels[cr],
-    cube_levels[cg],
-    cube_levels[cb],
-  )
+  let cube_d = dist_sq(r, g, b, vr, vg, vb)
 
   let gray_avg = (r + g + b) / 3
   let gray_step = ((gray_avg - 8 + 5) / 10).clamp(min=0, max=23)

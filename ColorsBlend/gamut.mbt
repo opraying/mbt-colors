@@ -56,44 +56,41 @@ pub fn to_gamut(
   }
   let jnd = 0.02
   let eps = 1.0e-4
+  let ok_l = ok.l / 100.0
+  let rad = ok.h * @math.PI / 180.0
+  let cos_h = @math.cos(rad)
+  let sin_h = @math.sin(rad)
   let mut lo = 0.0
   let mut hi = ok.c
-  let mut current = ok
-  let mut clipped = clip_wide(converted)
   for _ in 0..<24 {
     if hi - lo <= eps {
       break
     }
     let mid = (lo + hi) * 0.5
-    current = { ..ok, c: mid, }
-    let cand = @Colors.WideColor::from_oklch(current, target~)
+    let cur_ok : @Colors.Oklab = {
+      l: ok_l,
+      a: mid * cos_h,
+      b: mid * sin_h,
+      alpha: ok.a,
+    }
+    let cand = @Colors.WideColor::from_oklab(cur_ok, target~)
     if cand.in_gamut() {
       lo = mid
     } else {
-      clipped = clip_wide(cand)
-      let de = delta_e_ok_oklab(current_oklab(current), clipped.to_oklab())
-      if de < jnd {
-        if jnd - de < eps {
-          return clipped
-        }
-        hi = mid
-      } else {
-        hi = mid
+      let clipped = clip_wide(cand)
+      let de = delta_e_ok_oklab(cur_ok, clipped.to_oklab())
+      if de < jnd && jnd - de < eps {
+        return clipped
       }
+      hi = mid
     }
   }
-  clip_wide(@Colors.WideColor::from_oklch({ ..ok, c: lo, }, target~))
-}
-
-///|
-fn current_oklab(ok : @Colors.Oklch) -> @Colors.Oklab {
-  let rad = ok.h * @math.PI / 180.0
-  {
-    l: ok.l / 100.0,
-    a: ok.c * @math.cos(rad),
-    b: ok.c * @math.sin(rad),
-    alpha: ok.a,
-  }
+  clip_wide(
+    @Colors.WideColor::from_oklab(
+      { l: ok_l, a: lo * cos_h, b: lo * sin_h, alpha: ok.a, },
+      target~,
+    ),
+  )
 }
 
 ///|

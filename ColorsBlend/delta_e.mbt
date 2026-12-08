@@ -26,6 +26,16 @@ pub fn delta_e_76(a : @Colors.Rgba, b : @Colors.Rgba) -> Double {
 }
 
 ///|
+const POW_25_7 : Double = 6103515625.0
+
+///|
+fn pow7(x : Double) -> Double {
+  let x2 = x * x
+  let x4 = x2 * x2
+  x4 * x2 * x
+}
+
+///|
 /// Industry-standard CIEDE2000 perceptual color difference.
 pub fn delta_e_2000(a : @Colors.Rgba, b : @Colors.Rgba) -> Double {
   let l1 = a.to_lab()
@@ -35,8 +45,8 @@ pub fn delta_e_2000(a : @Colors.Rgba, b : @Colors.Rgba) -> Double {
   let c1 = (l1.a * l1.a + l1.b * l1.b).sqrt()
   let c2 = (l2.a * l2.a + l2.b * l2.b).sqrt()
   let c_bar = (c1 + c2) * 0.5
-  let c_bar7 = @math.pow(c_bar, 7.0)
-  let g = 0.5 * (1.0 - (c_bar7 / (c_bar7 + @math.pow(25.0, 7.0))).sqrt())
+  let c_bar7 = pow7(c_bar)
+  let g = 0.5 * (1.0 - (c_bar7 / (c_bar7 + POW_25_7)).sqrt())
   let a1p = (1.0 + g) * l1.a
   let a2p = (1.0 + g) * l2.a
   let c1p = (a1p * a1p + l1.b * l1.b).sqrt()
@@ -81,9 +91,10 @@ pub fn delta_e_2000(a : @Colors.Rgba, b : @Colors.Rgba) -> Double {
     0.24 * @math.cos(2.0 * hp_bar * deg2rad) +
     0.32 * @math.cos((3.0 * hp_bar + 6.0) * deg2rad) -
     0.20 * @math.cos((4.0 * hp_bar - 63.0) * deg2rad)
-  let dtheta = 30.0 * @math.exp(-@math.pow((hp_bar - 275.0) / 25.0, 2.0))
-  let cp_bar7 = @math.pow(cp_bar, 7.0)
-  let rc = 2.0 * (cp_bar7 / (cp_bar7 + @math.pow(25.0, 7.0))).sqrt()
+  let dt_norm = (hp_bar - 275.0) / 25.0
+  let dtheta = 30.0 * @math.exp(-(dt_norm * dt_norm))
+  let cp_bar7 = pow7(cp_bar)
+  let rc = 2.0 * (cp_bar7 / (cp_bar7 + POW_25_7)).sqrt()
   let lp50 = (lp_bar - 50.0) * (lp_bar - 50.0)
   let sl = 1.0 + 0.015 * lp50 / (20.0 + lp50).sqrt()
   let sc = 1.0 + 0.045 * cp_bar

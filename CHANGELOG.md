@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+- Deep native & JS artifact-guided performance tuning (**~1.45× faster on native**, **~1.49× faster on JS** across mixed workload):
+  - `Colors`: 256-entry `srgb_u8_to_linear_lut` eliminating `libm pow(x, 2.4)` on 8-bit `Color::lerp_oklab`, `Color::relative_luminance`, and `RGBColor::to_linear_rgb`; zero-allocation `StringView` `#hex` parsing (`parse_hex_view`) and fast `(` guard before relative-color scan; direct bit-packed `Color::lerp` without `round()`/`clamp()`.
+  - `ColorsBlend`: hoisted `cos(h)`/`sin(h)` out of `to_gamut` binary search (eliminating 48 trig calls/op); replaced all 5 `pow()` calls in `delta_e_2000` with `POW_25_7` constant and inline `pow7`/square multiplications.
+  - `ColorsDesign`: hoisted `default_viewing_conditions` to a static module constant (zero per-call alloc/math) and precomputed hue trig + `inv_alpha_scale` outside `Hct::to_rgba` nested binary search (~1,400 trig/pow calls eliminated per solve).
+  - `ColorsTerm`: replaced 6-step loop + bounds-checked array indexing in `to_xterm256` with a direct 5-comparison threshold ladder.
+
 ## 0.3.1
 - Performance: eliminated heap `Array[Array[Double]]` matrix allocations in `Colors/spaces.mbt` and reduced `Color::to_hex` / `rgba_u32_to_hex` from 7 string allocations to 1 `StringBuilder(size_hint=7/9)`.
 - Infrastructure: aligned `BUILD.md`, `CHANGELOG.md`, and `scripts/api-snapshot.sh` with the `opraying/mbt-*` ecosystem standard.
