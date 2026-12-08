@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+- Added Stripe-inspired Accessible Color System + Codex parametric surface theme kernel in `ColorsDesign/accessible_theme.mbt`:
+  - `solve_for_contrast`, `default_accessible_targets`, `generate_accessible_scale`, `AccessibleScale`, `AccessibleScaleStep`, `hsl_naive_scale`, and `contrast_matrix` (OKLCH lightness binary search targeting exact WCAG contrast ratios across arbitrary hues).
+  - `ThemeSeed` (`ThemeSeed::light`, `ThemeSeed::dark`), `SurfaceScheme`, `generate_surface_scheme`, and `SurfaceScheme::audit` (`ContrastAuditEntry` with WCAG 2.1 + APCA Lc verification).
+
 ## 0.3.5
 - Round 5 + Round 6 final algorithmic & compiler-physics optimization (**-15.6% native** on top of 0.3.4 / **6.25× faster than 0.3.1** at `77.6 ms`; **-16.0% JS compute** / **2.38× faster end-to-end JS** at `239.5 ms`; minimal `Color` consumer JS `--release` **3.8 KB raw / 1.05 KB gz**):
   - `Colors/spaces.mbt`, `Colors/packed.mbt`, `Colors/rgba.mbt`, `Colors/wide.mbt`: 257-entry `cbrt_01_lut` + 1-step Halley `cbrt_fast_01` (`< 1e-8` error on `(0.004, 1.0]`, eliminating `libm cbrt` across `Color::lerp_oklab`, `rgba_to_oklab`, and `rgba_to_lab`).
