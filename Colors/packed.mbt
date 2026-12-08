@@ -84,21 +84,37 @@ fn u32_hex_byte_lower(n : UInt32) -> String {
 }
 
 ///|
+/// 256-entry precomputed uppercase hex byte strings `"00".."FF"` (eliminates StringBuilder + 7× write_char).
+let hex_pair_upper_lut : FixedArray[String] = FixedArray::makei(256, fn(i) {
+  let buf = StringBuilder(capacity=2)
+  write_hex_byte(buf, i.reinterpret_as_uint(), true)
+  buf.to_string()
+})
+
+///|
+/// 256-entry precomputed lowercase hex byte strings `"00".."ff"`.
+let hex_pair_lower_lut : FixedArray[String] = FixedArray::makei(256, fn(i) {
+  let buf = StringBuilder(capacity=2)
+  write_hex_byte(buf, i.reinterpret_as_uint(), false)
+  buf.to_string()
+})
+
+///|
 /// Format `0xRRGGBBAA` `UInt32` as lowercase `#rrggbb` (when opaque) or `#rrggbbaa`.
 pub fn rgba_u32_to_hex(rgba : UInt32) -> String {
-  let r = (rgba >> 24) & 0xFFU
-  let g = (rgba >> 16) & 0xFFU
-  let b = (rgba >> 8) & 0xFFU
-  let a = rgba & 0xFFU
-  let buf = StringBuilder(capacity=if a == 255U { 7 } else { 9 })
-  buf.write_char('#')
-  write_hex_byte(buf, r, false)
-  write_hex_byte(buf, g, false)
-  write_hex_byte(buf, b, false)
-  if a != 255U {
-    write_hex_byte(buf, a, false)
+  let r = ((rgba >> 24) & 0xFFU).reinterpret_as_int()
+  let g = ((rgba >> 16) & 0xFFU).reinterpret_as_int()
+  let b = ((rgba >> 8) & 0xFFU).reinterpret_as_int()
+  let a = (rgba & 0xFFU).reinterpret_as_int()
+  if a == 255 {
+    "#" + hex_pair_lower_lut[r] + hex_pair_lower_lut[g] + hex_pair_lower_lut[b]
+  } else {
+    "#" +
+    hex_pair_lower_lut[r] +
+    hex_pair_lower_lut[g] +
+    hex_pair_lower_lut[b] +
+    hex_pair_lower_lut[a]
   }
-  buf.to_string()
 }
 
 ///|
@@ -221,19 +237,19 @@ pub fn Color::set_alpha(self : Color, a : Int32) -> Color {
 ///|
 /// Uppercase `#RRGGBB`, or `#RRGGBBAA` when not opaque.
 pub fn Color::to_hex(self : Color) -> String {
-  let r = (self.packed >> 24) & 0xFFU
-  let g = (self.packed >> 16) & 0xFFU
-  let b = (self.packed >> 8) & 0xFFU
-  let a = self.packed & 0xFFU
-  let buf = StringBuilder(capacity=if a == 255U { 7 } else { 9 })
-  buf.write_char('#')
-  write_hex_byte(buf, r, true)
-  write_hex_byte(buf, g, true)
-  write_hex_byte(buf, b, true)
-  if a != 255U {
-    write_hex_byte(buf, a, true)
+  let r = ((self.packed >> 24) & 0xFFU).reinterpret_as_int()
+  let g = ((self.packed >> 16) & 0xFFU).reinterpret_as_int()
+  let b = ((self.packed >> 8) & 0xFFU).reinterpret_as_int()
+  let a = (self.packed & 0xFFU).reinterpret_as_int()
+  if a == 255 {
+    "#" + hex_pair_upper_lut[r] + hex_pair_upper_lut[g] + hex_pair_upper_lut[b]
+  } else {
+    "#" +
+    hex_pair_upper_lut[r] +
+    hex_pair_upper_lut[g] +
+    hex_pair_upper_lut[b] +
+    hex_pair_upper_lut[a]
   }
-  buf.to_string()
 }
 
 ///|
@@ -299,13 +315,13 @@ pub fn Color::lerp_oklab(self : Color, other : Color, t : Double) -> Color {
   let r1 = srgb_u8_to_linear(self.r())
   let g1 = srgb_u8_to_linear(self.g())
   let b1 = srgb_u8_to_linear(self.b())
-  let l1_ = @math.cbrt(
+  let l1_ = cbrt_fast_01(
     0.4122214708 * r1 + 0.5363325363 * g1 + 0.0514459929 * b1,
   )
-  let m1_ = @math.cbrt(
+  let m1_ = cbrt_fast_01(
     0.2119034982 * r1 + 0.6806995451 * g1 + 0.1073969566 * b1,
   )
-  let s1_ = @math.cbrt(
+  let s1_ = cbrt_fast_01(
     0.0883024619 * r1 + 0.2817188376 * g1 + 0.6299787005 * b1,
   )
   let ol1 = 0.2104542553 * l1_ + 0.7936177850 * m1_ - 0.0040720468 * s1_
@@ -315,13 +331,13 @@ pub fn Color::lerp_oklab(self : Color, other : Color, t : Double) -> Color {
   let r2 = srgb_u8_to_linear(other.r())
   let g2 = srgb_u8_to_linear(other.g())
   let b2 = srgb_u8_to_linear(other.b())
-  let l2_ = @math.cbrt(
+  let l2_ = cbrt_fast_01(
     0.4122214708 * r2 + 0.5363325363 * g2 + 0.0514459929 * b2,
   )
-  let m2_ = @math.cbrt(
+  let m2_ = cbrt_fast_01(
     0.2119034982 * r2 + 0.6806995451 * g2 + 0.1073969566 * b2,
   )
-  let s2_ = @math.cbrt(
+  let s2_ = cbrt_fast_01(
     0.0883024619 * r2 + 0.2817188376 * g2 + 0.6299787005 * b2,
   )
   let ol2 = 0.2104542553 * l2_ + 0.7936177850 * m2_ - 0.0040720468 * s2_

@@ -4,15 +4,15 @@
 /// `lch(...)`, `hwb(...)`, `color-mix(...)`, and all 148 standard CSS named colors.
 
 ///|
-fn hex_nibble(code : Int32) -> Int32? {
+fn hex_nibble_i(code : Int32) -> Int32 {
   if code >= 48 && code <= 57 {
-    Some(code - 48)
+    code - 48
   } else if code >= 97 && code <= 102 {
-    Some(code - 97 + 10)
+    code - 87
   } else if code >= 65 && code <= 70 {
-    Some(code - 65 + 10)
+    code - 55
   } else {
-    None
+    -1
   }
 }
 
@@ -192,37 +192,82 @@ fn parse_rgb_channel_v(tok : StringView) -> Int32? {
 }
 
 ///|
-fn parse_rgb_fn_v(lower : StringView) -> UInt32? {
-  let inner = match lower.strip_prefix("rgba(") {
-    Some(r) =>
-      match r.strip_suffix(")") {
-        Some(i) => i
-        None => return None
-      }
-    None =>
-      match lower.strip_prefix("rgb(") {
-        Some(r) =>
-          match r.strip_suffix(")") {
-            Some(i) => i
-            None => return None
-          }
-        None => return None
-      }
+/// Direct cursor-based `rgb(...)`/`rgba(...)` parser (zero intermediate tuples or closures).
+fn parse_rgb_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
+  let mut i = start
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
   }
-  let (a0, a1, a2, a3_opt) = match scan_color_args_3_or_4(inner) {
-    Some(t) => t
+  if i >= end {
+    return None
+  }
+  let s0 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let r = match parse_rgb_channel_v(s[s0:i]) {
+    Some(v) => v
     None => return None
   }
-  match
-    (parse_rgb_channel_v(a0), parse_rgb_channel_v(a1), parse_rgb_channel_v(a2)) {
-    (Some(r), Some(g), Some(b)) =>
-      match a3_opt {
-        Some(a3) =>
-          parse_alpha_channel_v(a3).map(fn(a) { rgba_u32(r, g, b, a~) })
-        None => Some(rgba_u32(r, g, b))
-      }
-    _ => None
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
   }
+  if i >= end {
+    return None
+  }
+  let s1 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let g = match parse_rgb_channel_v(s[s1:i]) {
+    Some(v) => v
+    None => return None
+  }
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  if i >= end {
+    return None
+  }
+  let s2 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let b = match parse_rgb_channel_v(s[s2:i]) {
+    Some(v) => v
+    None => return None
+  }
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  if i >= end {
+    return Some(
+      (r.reinterpret_as_uint() << 24) |
+      (g.reinterpret_as_uint() << 16) |
+      (b.reinterpret_as_uint() << 8) |
+      0xFFU,
+    )
+  }
+  let s3 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let a = match parse_alpha_channel_v(s[s3:i]) {
+    Some(v) => v
+    None => return None
+  }
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  if i < end {
+    return None
+  }
+  Some(
+    (r.reinterpret_as_uint() << 24) |
+    (g.reinterpret_as_uint() << 16) |
+    (b.reinterpret_as_uint() << 8) |
+    a.reinterpret_as_uint(),
+  )
 }
 
 ///|
@@ -404,43 +449,143 @@ fn parse_color_fn_parts_v(
 }
 
 ///|
-fn parse_oklch_fn_v(s : StringView) -> UInt32? {
-  let (p0, p1, p2, alpha) = match parse_color_fn_parts_v(s, "oklch(") {
-    Some(t) => t
-    None => return None
+/// Direct cursor-based `oklch(...)` parser (zero intermediate tuples or closures).
+fn parse_oklch_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
+  let mut i = start
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
   }
-  let l = match parse_unit_or_pct_v(p0, 1.0) {
+  if i >= end {
+    return None
+  }
+  let s0 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let l = match parse_unit_or_pct_v(s[s0:i], 1.0) {
     Some(v) => v
     None => return None
   }
-  let c = match parse_unit_or_pct_v(p1, 0.4) {
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  if i >= end {
+    return None
+  }
+  let s1 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let c = match parse_unit_or_pct_v(s[s1:i], 0.4) {
     Some(v) => v
     None => return None
   }
-  let h_rad = match parse_angle_rad_v(p2) {
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  if i >= end {
+    return None
+  }
+  let s2 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let h_rad = match parse_angle_rad_v(s[s2:i]) {
     Some(v) => v
     None => return None
+  }
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let alpha = if i >= end {
+    255
+  } else {
+    let s3 = i
+    while i < end && !is_color_sep(s[i]) {
+      i = i + 1
+    }
+    let a = match parse_alpha_channel_v(s[s3:i]) {
+      Some(v) => v
+      None => return None
+    }
+    while i < end && is_color_sep(s[i]) {
+      i = i + 1
+    }
+    if i < end {
+      return None
+    }
+    a
   }
   Some(oklab_to_u32(l, c * @math.cos(h_rad), c * @math.sin(h_rad), alpha))
 }
 
 ///|
-fn parse_oklab_fn_v(s : StringView) -> UInt32? {
-  let (p0, p1, p2, alpha) = match parse_color_fn_parts_v(s, "oklab(") {
-    Some(t) => t
-    None => return None
+/// Direct cursor-based `oklab(...)` parser (zero intermediate tuples or closures).
+fn parse_oklab_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
+  let mut i = start
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
   }
-  let l = match parse_unit_or_pct_v(p0, 1.0) {
+  if i >= end {
+    return None
+  }
+  let s0 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let l = match parse_unit_or_pct_v(s[s0:i], 1.0) {
     Some(v) => v
     None => return None
   }
-  let a = match parse_unit_or_pct_v(p1, 0.4) {
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  if i >= end {
+    return None
+  }
+  let s1 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let a = match parse_unit_or_pct_v(s[s1:i], 0.4) {
     Some(v) => v
     None => return None
   }
-  let b = match parse_unit_or_pct_v(p2, 0.4) {
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  if i >= end {
+    return None
+  }
+  let s2 = i
+  while i < end && !is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let b = match parse_unit_or_pct_v(s[s2:i], 0.4) {
     Some(v) => v
     None => return None
+  }
+  while i < end && is_color_sep(s[i]) {
+    i = i + 1
+  }
+  let alpha = if i >= end {
+    255
+  } else {
+    let s3 = i
+    while i < end && !is_color_sep(s[i]) {
+      i = i + 1
+    }
+    let al = match parse_alpha_channel_v(s[s3:i]) {
+      Some(v) => v
+      None => return None
+    }
+    while i < end && is_color_sep(s[i]) {
+      i = i + 1
+    }
+    if i < end {
+      return None
+    }
+    al
   }
   Some(oklab_to_u32(l, a, b, alpha))
 }
@@ -1332,97 +1477,77 @@ pub fn WideColor::parse(s : StringView) -> WideColor? {
 }
 
 ///|
+/// Zero-allocation, zero-Option-tuple `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` parser.
 fn parse_hex_view(raw : StringView) -> UInt32? {
-  let digits = match raw.strip_prefix("#") {
-    Some(rest) => rest
-    None => raw
+  let raw_len = raw.length()
+  let off = if raw_len > 0 && raw[0] == 35 { 1 } else { 0 }
+  let len = raw_len - off
+  if len == 6 {
+    let r0 = hex_nibble_i(raw[off].to_int())
+    let r1 = hex_nibble_i(raw[off + 1].to_int())
+    let g0 = hex_nibble_i(raw[off + 2].to_int())
+    let g1 = hex_nibble_i(raw[off + 3].to_int())
+    let b0 = hex_nibble_i(raw[off + 4].to_int())
+    let b1 = hex_nibble_i(raw[off + 5].to_int())
+    if (r0 | r1 | g0 | g1 | b0 | b1) < 0 {
+      return None
+    }
+    return Some(
+      (((r0 << 4) | r1).reinterpret_as_uint() << 24) |
+      (((g0 << 4) | g1).reinterpret_as_uint() << 16) |
+      (((b0 << 4) | b1).reinterpret_as_uint() << 8) |
+      0xFFU,
+    )
   }
-  let len = digits.length()
-  match len {
-    3 =>
-      match
-        (
-          hex_nibble(digits[0].to_int()),
-          hex_nibble(digits[1].to_int()),
-          hex_nibble(digits[2].to_int()),
-        ) {
-        (Some(r), Some(g), Some(b)) =>
-          Some(
-            (((r << 4) | r).reinterpret_as_uint() << 24) |
-            (((g << 4) | g).reinterpret_as_uint() << 16) |
-            (((b << 4) | b).reinterpret_as_uint() << 8) |
-            0xFFU,
-          )
-        _ => None
-      }
-    4 =>
-      match
-        (
-          hex_nibble(digits[0].to_int()),
-          hex_nibble(digits[1].to_int()),
-          hex_nibble(digits[2].to_int()),
-          hex_nibble(digits[3].to_int()),
-        ) {
-        (Some(r), Some(g), Some(b), Some(a)) =>
-          Some(
-            (((r << 4) | r).reinterpret_as_uint() << 24) |
-            (((g << 4) | g).reinterpret_as_uint() << 16) |
-            (((b << 4) | b).reinterpret_as_uint() << 8) |
-            ((a << 4) | a).reinterpret_as_uint(),
-          )
-        _ => None
-      }
-    6 =>
-      match
-        (
-          hex_nibble(digits[0].to_int()),
-          hex_nibble(digits[1].to_int()),
-          hex_nibble(digits[2].to_int()),
-          hex_nibble(digits[3].to_int()),
-          hex_nibble(digits[4].to_int()),
-          hex_nibble(digits[5].to_int()),
-        ) {
-        (Some(r0), Some(r1), Some(g0), Some(g1), Some(b0), Some(b1)) =>
-          Some(
-            (((r0 << 4) | r1).reinterpret_as_uint() << 24) |
-            (((g0 << 4) | g1).reinterpret_as_uint() << 16) |
-            (((b0 << 4) | b1).reinterpret_as_uint() << 8) |
-            0xFFU,
-          )
-        _ => None
-      }
-    8 =>
-      match
-        (
-          hex_nibble(digits[0].to_int()),
-          hex_nibble(digits[1].to_int()),
-          hex_nibble(digits[2].to_int()),
-          hex_nibble(digits[3].to_int()),
-          hex_nibble(digits[4].to_int()),
-          hex_nibble(digits[5].to_int()),
-          hex_nibble(digits[6].to_int()),
-          hex_nibble(digits[7].to_int()),
-        ) {
-        (
-          Some(r0),
-          Some(r1),
-          Some(g0),
-          Some(g1),
-          Some(b0),
-          Some(b1),
-          Some(a0),
-          Some(a1),
-        ) =>
-          Some(
-            (((r0 << 4) | r1).reinterpret_as_uint() << 24) |
-            (((g0 << 4) | g1).reinterpret_as_uint() << 16) |
-            (((b0 << 4) | b1).reinterpret_as_uint() << 8) |
-            ((a0 << 4) | a1).reinterpret_as_uint(),
-          )
-        _ => None
-      }
-    _ => None
+  if len == 8 {
+    let r0 = hex_nibble_i(raw[off].to_int())
+    let r1 = hex_nibble_i(raw[off + 1].to_int())
+    let g0 = hex_nibble_i(raw[off + 2].to_int())
+    let g1 = hex_nibble_i(raw[off + 3].to_int())
+    let b0 = hex_nibble_i(raw[off + 4].to_int())
+    let b1 = hex_nibble_i(raw[off + 5].to_int())
+    let a0 = hex_nibble_i(raw[off + 6].to_int())
+    let a1 = hex_nibble_i(raw[off + 7].to_int())
+    if (r0 | r1 | g0 | g1 | b0 | b1 | a0 | a1) < 0 {
+      return None
+    }
+    return Some(
+      (((r0 << 4) | r1).reinterpret_as_uint() << 24) |
+      (((g0 << 4) | g1).reinterpret_as_uint() << 16) |
+      (((b0 << 4) | b1).reinterpret_as_uint() << 8) |
+      ((a0 << 4) | a1).reinterpret_as_uint(),
+    )
   }
+  if len == 3 {
+    let r = hex_nibble_i(raw[off].to_int())
+    let g = hex_nibble_i(raw[off + 1].to_int())
+    let b = hex_nibble_i(raw[off + 2].to_int())
+    if (r | g | b) < 0 {
+      return None
+    }
+    return Some(
+      (((r << 4) | r).reinterpret_as_uint() << 24) |
+      (((g << 4) | g).reinterpret_as_uint() << 16) |
+      (((b << 4) | b).reinterpret_as_uint() << 8) |
+      0xFFU,
+    )
+  }
+  if len == 4 {
+    let r = hex_nibble_i(raw[off].to_int())
+    let g = hex_nibble_i(raw[off + 1].to_int())
+    let b = hex_nibble_i(raw[off + 2].to_int())
+    let a = hex_nibble_i(raw[off + 3].to_int())
+    if (r | g | b | a) < 0 {
+      return None
+    }
+    return Some(
+      (((r << 4) | r).reinterpret_as_uint() << 24) |
+      (((g << 4) | g).reinterpret_as_uint() << 16) |
+      (((b << 4) | b).reinterpret_as_uint() << 8) |
+      ((a << 4) | a).reinterpret_as_uint(),
+    )
+  }
+  None
 }
 
 ///|
@@ -1464,22 +1589,25 @@ pub fn parse_css_color(s : StringView) -> UInt32? {
       None => return None
     }
   }
-  // O(1) dispatch on function name length + first character (zero prefix scans).
+  // O(1) dispatch on function name length + first character (zero prefix/suffix slices).
+  if lv[len - 1] != 41 {
+    return None
+  }
   let c0 = lv[0]
   if c0 == 114 {
     if (lparen == 3 && lv[1] == 103 && lv[2] == 98) ||
       (lparen == 4 && lv[1] == 103 && lv[2] == 98 && lv[3] == 97) {
-      return parse_rgb_fn_v(lv)
+      return parse_rgb_fn_span(lv, lparen + 1, len - 1)
     }
     return None
   }
   if c0 == 111 {
     if lparen == 5 && lv[1] == 107 && lv[2] == 108 {
       if lv[3] == 99 && lv[4] == 104 {
-        return parse_oklch_fn_v(lv)
+        return parse_oklch_fn_span(lv, 6, len - 1)
       }
       if lv[3] == 97 && lv[4] == 98 {
-        return parse_oklab_fn_v(lv)
+        return parse_oklab_fn_span(lv, 6, len - 1)
       }
     }
     return None

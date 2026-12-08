@@ -3,7 +3,7 @@
 
 name = "opraying/colors"
 
-version = "0.3.4"
+version = "0.3.5"
 
 repository = "https://github.com/opraying/mbt-colors"
 

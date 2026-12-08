@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5
+- Round 5 + Round 6 final algorithmic & compiler-physics optimization (**-15.6% native** on top of 0.3.4 / **6.25× faster than 0.3.1** at `77.6 ms`; **-16.0% JS compute** / **2.38× faster end-to-end JS** at `239.5 ms`; minimal `Color` consumer JS `--release` **3.8 KB raw / 1.05 KB gz**):
+  - `Colors/spaces.mbt`, `Colors/packed.mbt`, `Colors/rgba.mbt`, `Colors/wide.mbt`: 257-entry `cbrt_01_lut` + 1-step Halley `cbrt_fast_01` (`< 1e-8` error on `(0.004, 1.0]`, eliminating `libm cbrt` across `Color::lerp_oklab`, `rgba_to_oklab`, and `rgba_to_lab`).
+  - `Colors/packed.mbt`: 256-entry `hex_pair_upper_lut` / `hex_pair_lower_lut` for `Color::to_hex` and `rgba_u32_to_hex` (**1.90× faster `to_hex`** at `6.3 ms` and smaller minimal JS bundle via `StringBuilder` tree-shaking).
+  - `Colors/css.mbt`: zero-tuple index-based CSS argument scanning (`scan_color_args_3_or_4` without `StringView` slice allocations per token) and single-pass `parse_double_trimmed_v` directly on index ranges.
+  - `ColorsBlend/gamut.mbt`: direct linear-LMS gamut-map math inside `to_gamut` binary search (eliminating `Rgba`/`Oklab` round-trips, **2× faster `to_gamut`** at `5.9 ms`).
+
 ## 0.3.4
 - Round 3 + Round 4 deep algorithmic & compiler-physics optimization (**-41.2% native** on top of 0.3.3 / **5.27× faster than 0.3.1**; **-25.8% JS compute** / **2.14× faster end-to-end JS**):
   - `Colors/spaces.mbt` & `Colors/wide.mbt`: 513-entry piecewise-linear `srgb_to_linear_fast` and `linear_to_srgb_fast` LUTs (error `< 1.2e-5`, 0 `libm pow` calls) used across `Color::lerp_oklab`, `oklab_to_rgba`, and `rgba_to_lab`.

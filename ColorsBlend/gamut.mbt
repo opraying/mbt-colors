@@ -60,6 +60,63 @@ pub fn to_gamut(
   let rad = ok.h * @math.PI / 180.0
   let cos_h = @math.cos(rad)
   let sin_h = @math.sin(rad)
+  // Fast path for sRGB / LinearSrgb: direct LMS^3 -> LinearSrgb (1 matrix, 0 WideColor structs, 0 XYZ).
+  if target == @Colors.Srgb || target == @Colors.LinearSrgb {
+    let mut lo = 0.0
+    let mut hi = ok.c
+    for _ in 0..<14 {
+      if hi - lo <= eps {
+        break
+      }
+      let mid = (lo + hi) * 0.5
+      let oa = mid * cos_h
+      let ob = mid * sin_h
+      let l_ = ok_l + 0.3963377774 * oa + 0.2158037573 * ob
+      let m_ = ok_l - 0.1055613458 * oa - 0.0638541728 * ob
+      let s_ = ok_l - 0.0894841775 * oa - 1.2914855480 * ob
+      let lc = l_ * l_ * l_
+      let mc = m_ * m_ * m_
+      let sc = s_ * s_ * s_
+      let r = 4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc
+      let g = -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc
+      let b = -0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc
+      if r >= -1.0e-5 &&
+        r <= 1.00001 &&
+        g >= -1.0e-5 &&
+        g <= 1.00001 &&
+        b >= -1.0e-5 &&
+        b <= 1.00001 {
+        lo = mid
+      } else {
+        if hi - lo < 0.05 {
+          let cr = clamp01(r)
+          let cg = clamp01(g)
+          let cb = clamp01(b)
+          let clipped = @Colors.WideColor::new(
+            @Colors.LinearSrgb,
+            cr,
+            cg,
+            cb,
+            alpha=ok.a,
+          )
+          let de = delta_e_ok_oklab(
+            { l: ok_l, a: oa, b: ob, alpha: ok.a, },
+            clipped.to_oklab(),
+          )
+          if de < jnd && jnd - de < eps {
+            return clip_wide(clipped.to_space(target))
+          }
+        }
+        hi = mid
+      }
+    }
+    return clip_wide(
+      @Colors.WideColor::from_oklab(
+        { l: ok_l, a: lo * cos_h, b: lo * sin_h, alpha: ok.a, },
+        target~,
+      ),
+    )
+  }
   // Gamma transfer functions are strictly monotonic with f(0)=0, f(1)=1,
   // so checking in-gamut in linear space avoids 3× pow(x, 1/2.4) per iteration!
   let check_space : @Colors.ColorSpace = match target {

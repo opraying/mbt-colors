@@ -692,9 +692,9 @@ pub fn rgba_to_lab(rgb : Rgba) -> Lab {
   let zr = z50 / 0.82521
   let eps = 216.0 / 24389.0
   let kappa = 24389.0 / 27.0
-  let fx = if xr > eps { @math.cbrt(xr) } else { (kappa * xr + 16.0) / 116.0 }
-  let fy = if yr > eps { @math.cbrt(yr) } else { (kappa * yr + 16.0) / 116.0 }
-  let fz = if zr > eps { @math.cbrt(zr) } else { (kappa * zr + 16.0) / 116.0 }
+  let fx = if xr > eps { cbrt_fast_01(xr) } else { (kappa * xr + 16.0) / 116.0 }
+  let fy = if yr > eps { cbrt_fast_01(yr) } else { (kappa * yr + 16.0) / 116.0 }
+  let fz = if zr > eps { cbrt_fast_01(zr) } else { (kappa * zr + 16.0) / 116.0 }
   {
     l: 116.0 * fy - 16.0,
     a: 500.0 * (fx - fy),

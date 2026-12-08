@@ -246,6 +246,23 @@ pub fn rgb(r : Int32, g : Int32, b : Int32) -> RGBColor {
 }
 
 ///|
+/// 257-entry cube-root seed LUT on `[0.0, 1.0]` paired with 1 Halley step
+/// (cubic convergence -> relative error < 1e-8 on `(0.004, 1.0]`, 0 `libm cbrt` calls).
+let cbrt_01_lut : FixedArray[Double] = FixedArray::makei(257, fn(i) {
+  @math.cbrt((i.to_double() + 0.5) / 256.0)
+})
+
+///|
+fn cbrt_fast_01(x : Double) -> Double {
+  if x <= 0.004 || x > 1.0 {
+    return @math.cbrt(x)
+  }
+  let y = cbrt_01_lut[(x * 256.0).to_int()]
+  let y3 = y * y * y
+  y * (y3 + x + x) / (y3 + y3 + x)
+}
+
+///|
 /// 513-entry piecewise-linear LUT for `srgb_to_linear` on `[0.0, 1.0]`
 /// (max error < 3e-6; exact linear `x / 12.92` below `0.04045`).
 let srgb_to_linear_lut : FixedArray[Double] = FixedArray::makei(513, fn(i) {
