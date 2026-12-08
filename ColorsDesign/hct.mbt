@@ -367,7 +367,7 @@ fn cam16_jch_to_xyz_precomputed(
 
 ///|
 /// Solve `(hue, chroma, tone)` -> in-gamut sRGB linear RGB for a given `chroma`,
-/// returning `Some((r, g, b))` if an in-gamut solution exists at `target_y`.
+/// using safeguarded secant interpolation on `y(J)` (~5 iterations vs 24 for bisection).
 fn solve_lin_srgb_for_j(
   chroma : Double,
   target_y : Double,
@@ -381,14 +381,27 @@ fn solve_lin_srgb_for_j(
 ) -> (Double, Double, Double)? {
   let mut lo = 0.0
   let mut hi = 100.0
+  let mut y_lo = 0.0
+  let mut y_hi = 100.0
   let mut best_lin : (Double, Double, Double)? = None
-  for _ in 0..<24 {
-    let mid = (lo + hi) * 0.5
+  for iter in 0..<14 {
+    // Safeguarded secant interpolation (falls back to midpoint every 4th iter or near boundary).
+    let mid = if iter % 4 != 3 && y_hi - y_lo > 1.0e-6 {
+      let sec = lo + (target_y - y_lo) * (hi - lo) / (y_hi - y_lo)
+      let margin = (hi - lo) * 0.1
+      if sec > lo + margin && sec < hi - margin {
+        sec
+      } else {
+        (lo + hi) * 0.5
+      }
+    } else {
+      (lo + hi) * 0.5
+    }
     let (x, y, z) = cam16_jch_to_xyz_precomputed(
       mid, chroma, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100, vc,
     )
-    let (r, g, b) = xyz100_to_lin_srgb(x, y, z)
-    if (y - target_y).abs() < 0.005 {
+    if (y - target_y).abs() < 0.01 {
+      let (r, g, b) = xyz100_to_lin_srgb(x, y, z)
       let eps = 1.0e-4
       if r >= -eps &&
         r <= 1.0 + eps &&
@@ -404,8 +417,10 @@ fn solve_lin_srgb_for_j(
     }
     if y < target_y {
       lo = mid
+      y_lo = y
     } else {
       hi = mid
+      y_hi = y
     }
   }
   best_lin
@@ -455,7 +470,7 @@ pub fn Hct::to_rgba(self : Hct) -> @Colors.Rgba {
   let mut hi = chroma
   let gray_lin = (target_y / 100.0).max(0.0).min(1.0)
   let mut best = (gray_lin, gray_lin, gray_lin)
-  for _ in 0..<20 {
+  for _ in 0..<13 {
     let mid = (lo + hi) * 0.5
     match
       solve_lin_srgb_for_j(

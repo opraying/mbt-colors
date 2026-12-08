@@ -62,7 +62,7 @@ pub fn to_gamut(
   let sin_h = @math.sin(rad)
   let mut lo = 0.0
   let mut hi = ok.c
-  for _ in 0..<24 {
+  for _ in 0..<14 {
     if hi - lo <= eps {
       break
     }
@@ -77,10 +77,12 @@ pub fn to_gamut(
     if cand.in_gamut() {
       lo = mid
     } else {
-      let clipped = clip_wide(cand)
-      let de = delta_e_ok_oklab(cur_ok, clipped.to_oklab())
-      if de < jnd && jnd - de < eps {
-        return clipped
+      if hi - lo < 0.05 {
+        let clipped = clip_wide(cand)
+        let de = delta_e_ok_oklab(cur_ok, clipped.to_oklab())
+        if de < jnd && jnd - de < eps {
+          return clipped
+        }
       }
       hi = mid
     }

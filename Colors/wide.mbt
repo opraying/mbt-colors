@@ -672,24 +672,29 @@ pub fn cmyk_to_rgba(cmyk : Cmyk) -> Rgba {
 }
 
 ///|
+/// Direct linear sRGB -> CIE Lab (D50) using pre-multiplied Bradford D65->D50 matrix
+/// (saves a full 3x3 matrix multiply + WideColor struct round-trip per `to_lab()` call).
 pub fn rgba_to_lab(rgb : Rgba) -> Lab {
-  let (x65, y65, z65) = WideColor::from_rgba(rgb).to_xyz_d65()
-  let (x50, y50, z50) = xyz_d65_to_d50(x65, y65, z65)
+  let r = srgb_to_linear(clamp01(rgb.r))
+  let g = srgb_to_linear(clamp01(rgb.g))
+  let b = srgb_to_linear(clamp01(rgb.b))
+  let x50 = 0.436065742824811 * r +
+    0.3851514688337912 * g +
+    0.14307845442264197 * b
+  let y50 = 0.22249319175623702 * r +
+    0.7168870538238823 * g +
+    0.06061979053616537 * b
+  let z50 = 0.013923904500943465 * r +
+    0.09708128566574634 * g +
+    0.7140993584005155 * b
   let xr = x50 / 0.96422
-  let yr = y50 / 1.0
+  let yr = y50
   let zr = z50 / 0.82521
   let eps = 216.0 / 24389.0
   let kappa = 24389.0 / 27.0
-  let f = fn(v : Double) -> Double {
-    if v > eps {
-      @math.cbrt(v)
-    } else {
-      (kappa * v + 16.0) / 116.0
-    }
-  }
-  let fx = f(xr)
-  let fy = f(yr)
-  let fz = f(zr)
+  let fx = if xr > eps { @math.cbrt(xr) } else { (kappa * xr + 16.0) / 116.0 }
+  let fy = if yr > eps { @math.cbrt(yr) } else { (kappa * yr + 16.0) / 116.0 }
+  let fz = if zr > eps { @math.cbrt(zr) } else { (kappa * zr + 16.0) / 116.0 }
   {
     l: 116.0 * fy - 16.0,
     a: 500.0 * (fx - fy),

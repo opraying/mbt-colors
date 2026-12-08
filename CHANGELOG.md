@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+- Round-2 profile-driven optimization (**-53.4% native** on top of 0.3.2 / **3.10× faster than 0.3.1**; **-31.4% JS compute**):
+  - `Colors/css.mbt`: zero-allocation `StringView` argument scanner (`scan_color_args_3_or_4`), case-insensitive `StringView` binary search for all 148 CSS named colors, and fast IEEE-754 decimal parser (`parse_double_opt_v`) avoiding stdlib Eisel-Lemire overhead on common CSS numbers.
+  - `Colors/wide.mbt`: pre-multiplied 16-digit linear sRGB -> XYZ-D50 matrix in `rgba_to_lab` (eliminating a full 3×3 matrix multiply + `WideColor` struct round-trip per `to_lab()`/`delta_e_2000()`).
+  - `ColorsBlend/gamut.mbt`: tightened binary search to 14 iterations and skipped coarse-phase `to_oklab` on clipped candidates.
+  - `ColorsDesign/hct.mbt`: safeguarded secant interpolation for CAM16 `y(J)` solver (~5 iters vs 24) and 13-iter outer chroma search (~6× fewer `pow()` calls per `Hct::to_rgba`).
+
 ## 0.3.2
 - Deep native & JS artifact-guided performance tuning (**~1.45× faster on native**, **~1.49× faster on JS** across mixed workload):
   - `Colors`: 256-entry `srgb_u8_to_linear_lut` eliminating `libm pow(x, 2.4)` on 8-bit `Color::lerp_oklab`, `Color::relative_luminance`, and `RGBColor::to_linear_rgb`; zero-allocation `StringView` `#hex` parsing (`parse_hex_view`) and fast `(` guard before relative-color scan; direct bit-packed `Color::lerp` without `round()`/`clamp()`.

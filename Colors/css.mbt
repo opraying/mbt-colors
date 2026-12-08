@@ -17,99 +17,183 @@ fn hex_nibble(code : Int32) -> Int32? {
 }
 
 ///|
-fn parse_double_opt_c(s : String) -> Double? {
-  let t = s.trim().to_owned()
-  if t.length() == 0 {
+/// Fast zero-alloc parser for common CSS decimal numbers (`[+-]?[0-9]+(.[0-9]+)?`, <=15 digits),
+/// falling back to `@string.parse_double` for scientific notation or long mantissas.
+fn parse_double_opt_v(s : StringView) -> Double? {
+  let t = s.trim()
+  let len = t.length()
+  if len == 0 {
     return None
   }
-  Some(@string.parse_double(t)) catch {
-    _ => None
+  let mut i = 0
+  let mut neg = false
+  let c0 = t[0]
+  if c0 == 45 {
+    neg = true
+    i = 1
+  } else if c0 == 43 {
+    i = 1
   }
+  if i >= len {
+    return None
+  }
+  let mut mantissa = 0.0
+  let mut digits = 0
+  let mut frac_digits = 0
+  let mut seen_dot = false
+  let mut fallback = false
+  while i < len {
+    let ch = t[i]
+    if ch >= 48 && ch <= 57 {
+      digits = digits + 1
+      if digits > 15 {
+        fallback = true
+        break
+      }
+      mantissa = mantissa * 10.0 + (ch - 48).to_int().to_double()
+      if seen_dot {
+        frac_digits = frac_digits + 1
+      }
+    } else if ch == 46 && !seen_dot {
+      seen_dot = true
+    } else if ch == 101 || ch == 69 {
+      fallback = true
+      break
+    } else {
+      return None
+    }
+    i = i + 1
+  }
+  if fallback {
+    return Some(@string.parse_double(t)) catch { _ => None }
+  }
+  if digits == 0 {
+    return None
+  }
+  let scale = match frac_digits {
+    0 => 1.0
+    1 => 10.0
+    2 => 100.0
+    3 => 1000.0
+    4 => 10000.0
+    5 => 100000.0
+    6 => 1000000.0
+    _ => @math.pow(10.0, frac_digits.to_double())
+  }
+  let val = mantissa / scale
+  Some(if neg { -val } else { val })
 }
 
 ///|
-fn split_color_args(inner : String) -> Array[String] {
-  let out : Array[String] = []
-  let cur = StringBuilder()
-  for c in inner {
-    if c == ',' || c == '/' || c == ' ' || c == '\t' {
-      let part = cur.to_string()
-      if part.length() > 0 {
-        out.push(part)
-        cur.reset()
-      }
-    } else {
-      cur.write_char(c)
+fn parse_double_opt_c(s : String) -> Double? {
+  parse_double_opt_v(s)
+}
+
+///|
+fn is_color_sep(code : UInt16) -> Bool {
+  code == 44 || code == 47 || code == 32 || code == 9
+}
+
+///|
+/// Zero-allocation scanner extracting 3 or 4 separator-delimited `StringView` tokens.
+fn scan_color_args_3_or_4(
+  inner : StringView,
+) -> (StringView, StringView, StringView, StringView?)? {
+  let len = inner.length()
+  let mut i = 0
+  let next_tok = fn() -> StringView? {
+    while i < len && is_color_sep(inner[i]) {
+      i = i + 1
     }
+    if i >= len {
+      return None
+    }
+    let start = i
+    while i < len && !is_color_sep(inner[i]) {
+      i = i + 1
+    }
+    Some(inner[start:i])
   }
-  let tail = cur.to_string()
-  if tail.length() > 0 {
-    out.push(tail)
+  let p0 = match next_tok() {
+    Some(v) => v
+    None => return None
   }
-  out
+  let p1 = match next_tok() {
+    Some(v) => v
+    None => return None
+  }
+  let p2 = match next_tok() {
+    Some(v) => v
+    None => return None
+  }
+  let p3 = next_tok()
+  // Reject 5+ arguments
+  if p3 is Some(_) && next_tok() is Some(_) {
+    return None
+  }
+  Some((p0, p1, p2, p3))
+}
+
+///|
+fn parse_alpha_channel_v(tok : StringView) -> Int32? {
+  match tok.strip_suffix("%") {
+    Some(p) =>
+      parse_double_opt_v(p).map(fn(v) {
+        (clamp_d(v, 0.0, 100.0) / 100.0 * 255.0 + 0.5).to_int()
+      })
+    None =>
+      parse_double_opt_v(tok).map(fn(v) { (clamp01(v) * 255.0 + 0.5).to_int() })
+  }
 }
 
 ///|
 fn parse_alpha_channel(tok : String) -> Int32? {
+  parse_alpha_channel_v(tok)
+}
+
+///|
+fn parse_rgb_channel_v(tok : StringView) -> Int32? {
   match tok.strip_suffix("%") {
     Some(p) =>
-      parse_double_opt_c(p.to_owned()).map(fn(v) {
-        (v.clamp(min=0.0, max=100.0) / 100.0 * 255.0).round().to_int()
+      parse_double_opt_v(p).map(fn(v) {
+        (clamp_d(v, 0.0, 100.0) / 100.0 * 255.0 + 0.5).to_int()
       })
     None =>
-      parse_double_opt_c(tok).map(fn(v) {
-        (v.clamp(min=0.0, max=1.0) * 255.0).round().to_int()
+      parse_double_opt_v(tok).map(fn(v) {
+        (clamp_d(v, 0.0, 255.0) + 0.5).to_int()
       })
   }
 }
 
 ///|
-fn parse_rgb_channel(tok : String) -> Int32? {
-  match tok.strip_suffix("%") {
-    Some(p) =>
-      parse_double_opt_c(p.to_owned()).map(fn(v) {
-        (v.clamp(min=0.0, max=100.0) / 100.0 * 255.0).round().to_int()
-      })
-    None =>
-      parse_double_opt_c(tok).map(fn(v) {
-        v.round().to_int().clamp(min=0, max=255)
-      })
-  }
-}
-
-///|
-fn parse_rgb_fn(lower : String) -> UInt32? {
+fn parse_rgb_fn_v(lower : StringView) -> UInt32? {
   let inner = match lower.strip_prefix("rgba(") {
     Some(r) =>
       match r.strip_suffix(")") {
-        Some(i) => i.to_owned()
+        Some(i) => i
         None => return None
       }
     None =>
       match lower.strip_prefix("rgb(") {
         Some(r) =>
           match r.strip_suffix(")") {
-            Some(i) => i.to_owned()
+            Some(i) => i
             None => return None
           }
         None => return None
       }
   }
-  let args = split_color_args(inner)
-  if args.length() != 3 && args.length() != 4 {
-    return None
+  let (a0, a1, a2, a3_opt) = match scan_color_args_3_or_4(inner) {
+    Some(t) => t
+    None => return None
   }
   match
-    (
-      parse_rgb_channel(args[0]),
-      parse_rgb_channel(args[1]),
-      parse_rgb_channel(args[2]),
-    ) {
+    (parse_rgb_channel_v(a0), parse_rgb_channel_v(a1), parse_rgb_channel_v(a2)) {
     (Some(r), Some(g), Some(b)) =>
-      if args.length() == 4 {
-        parse_alpha_channel(args[3]).map(fn(a) { rgba_u32(r, g, b, a~) })
-      } else {
-        Some(rgba_u32(r, g, b))
+      match a3_opt {
+        Some(a3) =>
+          parse_alpha_channel_v(a3).map(fn(a) { rgba_u32(r, g, b, a~) })
+        None => Some(rgba_u32(r, g, b))
       }
     _ => None
   }
@@ -207,50 +291,144 @@ fn parse_hsl_fn(lower : String) -> UInt32? {
 }
 
 ///|
-fn parse_angle_rad(s : String) -> Double? {
-  let t = s.trim().to_owned()
+fn parse_angle_rad_v(s : StringView) -> Double? {
+  let t = s.trim()
   if t == "none" {
     return Some(0.0)
   }
   match t.strip_suffix("deg") {
     Some(n) =>
-      return parse_double_opt_c(n.to_owned()).map(fn(d) {
-        d * 3.141592653589793 / 180.0
-      })
+      return parse_double_opt_v(n).map(fn(d) { d * 3.141592653589793 / 180.0 })
     None => ()
   }
   match t.strip_suffix("rad") {
-    Some(n) => return parse_double_opt_c(n.to_owned())
+    Some(n) => return parse_double_opt_v(n)
     None => ()
   }
   match t.strip_suffix("turn") {
-    Some(n) =>
-      return parse_double_opt_c(n.to_owned()).map(fn(v) {
-        v * 6.283185307179586
-      })
+    Some(n) => return parse_double_opt_v(n).map(fn(v) { v * 6.283185307179586 })
     None => ()
   }
   match t.strip_suffix("grad") {
     Some(n) =>
-      return parse_double_opt_c(n.to_owned()).map(fn(g) {
-        g * 3.141592653589793 / 200.0
-      })
+      return parse_double_opt_v(n).map(fn(g) { g * 3.141592653589793 / 200.0 })
     None => ()
   }
-  parse_double_opt_c(t).map(fn(d) { d * 3.141592653589793 / 180.0 })
+  parse_double_opt_v(t).map(fn(d) { d * 3.141592653589793 / 180.0 })
 }
 
 ///|
-fn parse_unit_or_pct(s : String, pct_scale : Double) -> Double? {
-  let t = s.trim().to_owned()
+fn parse_unit_or_pct_v(s : StringView, pct_scale : Double) -> Double? {
+  let t = s.trim()
   if t == "none" {
     return Some(0.0)
   }
   match t.strip_suffix("%") {
-    Some(p) =>
-      parse_double_opt_c(p.to_owned()).map(fn(v) { v / 100.0 * pct_scale })
-    None => parse_double_opt_c(t)
+    Some(p) => parse_double_opt_v(p).map(fn(v) { v * 0.01 * pct_scale })
+    None => parse_double_opt_v(t)
   }
+}
+
+///|
+fn parse_color_fn_parts_v(
+  s : StringView,
+  prefix : StringView,
+) -> (StringView, StringView, StringView, Int32)? {
+  let inner = match s.strip_prefix(prefix) {
+    Some(r) =>
+      match r.strip_suffix(")") {
+        Some(x) => x
+        None => return None
+      }
+    None => return None
+  }
+  let (p0, p1, p2, p3_opt) = match scan_color_args_3_or_4(inner) {
+    Some(t) => t
+    None => return None
+  }
+  let alpha = match p3_opt {
+    Some(p3) =>
+      match parse_alpha_channel_v(p3) {
+        Some(v) => v
+        None => return None
+      }
+    None => 255
+  }
+  Some((p0, p1, p2, alpha))
+}
+
+///|
+fn parse_oklch_fn_v(s : StringView) -> UInt32? {
+  let (p0, p1, p2, alpha) = match parse_color_fn_parts_v(s, "oklch(") {
+    Some(t) => t
+    None => return None
+  }
+  let l = match parse_unit_or_pct_v(p0, 1.0) {
+    Some(v) => v
+    None => return None
+  }
+  let c = match parse_unit_or_pct_v(p1, 0.4) {
+    Some(v) => v
+    None => return None
+  }
+  let h_rad = match parse_angle_rad_v(p2) {
+    Some(v) => v
+    None => return None
+  }
+  Some(oklab_to_u32(l, c * @math.cos(h_rad), c * @math.sin(h_rad), alpha))
+}
+
+///|
+fn parse_oklab_fn_v(s : StringView) -> UInt32? {
+  let (p0, p1, p2, alpha) = match parse_color_fn_parts_v(s, "oklab(") {
+    Some(t) => t
+    None => return None
+  }
+  let l = match parse_unit_or_pct_v(p0, 1.0) {
+    Some(v) => v
+    None => return None
+  }
+  let a = match parse_unit_or_pct_v(p1, 0.4) {
+    Some(v) => v
+    None => return None
+  }
+  let b = match parse_unit_or_pct_v(p2, 0.4) {
+    Some(v) => v
+    None => return None
+  }
+  Some(oklab_to_u32(l, a, b, alpha))
+}
+
+///|
+fn parse_unit_or_pct(s : String, pct_scale : Double) -> Double? {
+  parse_unit_or_pct_v(s, pct_scale)
+}
+
+///|
+fn parse_angle_rad(s : String) -> Double? {
+  parse_angle_rad_v(s)
+}
+
+///|
+fn split_color_args(inner : String) -> Array[String] {
+  let out : Array[String] = []
+  let cur = StringBuilder()
+  for c in inner {
+    if c == ',' || c == '/' || c == ' ' || c == '\t' {
+      let part = cur.to_string()
+      if part.length() > 0 {
+        out.push(part)
+        cur.reset()
+      }
+    } else {
+      cur.write_char(c)
+    }
+  }
+  let tail = cur.to_string()
+  if tail.length() > 0 {
+    out.push(tail)
+  }
+  out
 }
 
 ///|
@@ -259,27 +437,11 @@ fn parse_color_fn_parts(
   s : String,
   prefix : String,
 ) -> (String, String, String, Int32)? {
-  let inner = match s.strip_prefix(prefix) {
-    Some(r) =>
-      match r.strip_suffix(")") {
-        Some(x) => x.to_owned()
-        None => return None
-      }
+  let (p0, p1, p2, alpha) = match parse_color_fn_parts_v(s, prefix) {
+    Some(t) => t
     None => return None
   }
-  let parts = split_color_args(inner)
-  if parts.length() != 3 && parts.length() != 4 {
-    return None
-  }
-  let alpha = if parts.length() == 4 {
-    match parse_alpha_channel(parts[3]) {
-      Some(v) => v
-      None => return None
-    }
-  } else {
-    255
-  }
-  Some((parts[0], parts[1], parts[2], alpha))
+  Some((p0.to_owned(), p1.to_owned(), p2.to_owned(), alpha))
 }
 
 ///|
@@ -289,48 +451,6 @@ fn oklab_to_u32(l : Double, a : Double, b : Double, alpha : Int32) -> UInt32 {
   let g = (clamp01(rgba.g) * 255.0).round().to_int()
   let bl = (clamp01(rgba.b) * 255.0).round().to_int()
   rgba_u32(r, g, bl, a=alpha)
-}
-
-///|
-fn parse_oklch_fn(s : String) -> UInt32? {
-  let (p0, p1, p2, alpha) = match parse_color_fn_parts(s, "oklch(") {
-    Some(t) => t
-    None => return None
-  }
-  let l = match parse_unit_or_pct(p0, 1.0) {
-    Some(v) => v
-    None => return None
-  }
-  let c = match parse_unit_or_pct(p1, 0.4) {
-    Some(v) => v
-    None => return None
-  }
-  let h_rad = match parse_angle_rad(p2) {
-    Some(v) => v
-    None => return None
-  }
-  Some(oklab_to_u32(l, c * @math.cos(h_rad), c * @math.sin(h_rad), alpha))
-}
-
-///|
-fn parse_oklab_fn(s : String) -> UInt32? {
-  let (p0, p1, p2, alpha) = match parse_color_fn_parts(s, "oklab(") {
-    Some(t) => t
-    None => return None
-  }
-  let l = match parse_unit_or_pct(p0, 1.0) {
-    Some(v) => v
-    None => return None
-  }
-  let a = match parse_unit_or_pct(p1, 0.4) {
-    Some(v) => v
-    None => return None
-  }
-  let b = match parse_unit_or_pct(p2, 0.4) {
-    Some(v) => v
-    None => return None
-  }
-  Some(oklab_to_u32(l, a, b, alpha))
 }
 
 ///|
@@ -961,12 +1081,21 @@ let named_css_colors : ReadOnlyArray[(String, UInt32)] = [
 ]
 
 ///|
-fn str_cmp_lex(a : String, b : String) -> Int32 {
+fn ascii_lower_u16(c : UInt16) -> UInt16 {
+  if c >= 65 && c <= 90 {
+    c + 32
+  } else {
+    c
+  }
+}
+
+///|
+fn str_cmp_lex_ci(a : StringView, b : String) -> Int32 {
   let la = a.length()
   let lb = b.length()
   let n = if la < lb { la } else { lb }
   for i in 0..<n {
-    let ca = a.unsafe_get(i)
+    let ca = ascii_lower_u16(a[i])
     let cb = b.unsafe_get(i)
     if ca != cb {
       return if ca < cb { -1 } else { 1 }
@@ -982,13 +1111,13 @@ fn str_cmp_lex(a : String, b : String) -> Int32 {
 }
 
 ///|
-fn parse_named_css_color(lower : String) -> UInt32? {
+fn parse_named_css_color_v(s : StringView) -> UInt32? {
   let mut lo = 0
   let mut hi = named_css_colors.length() - 1
   while lo <= hi {
     let mid = lo + (hi - lo) / 2
     let entry = named_css_colors[mid]
-    let c = str_cmp_lex(lower, entry.0)
+    let c = str_cmp_lex_ci(s, entry.0)
     if c == 0 {
       return Some(entry.1)
     } else if c < 0 {
@@ -998,6 +1127,27 @@ fn parse_named_css_color(lower : String) -> UInt32? {
     }
   }
   None
+}
+
+///|
+fn view_has_upper(v : StringView) -> Bool {
+  for i in 0..<v.length() {
+    let c = v[i]
+    if c >= 65 && c <= 90 {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn view_contains_lparen(v : StringView) -> Bool {
+  for i in 0..<v.length() {
+    if v[i] == 40 {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -1195,52 +1345,56 @@ pub fn parse_css_color(s : StringView) -> UInt32? {
   if tv[0] == '#' {
     return parse_hex_view(tv)
   }
-  let t = tv.to_owned()
-  let lower = t.to_lower()
-  if lower.contains("(") {
-    if lower.contains("(from ") || lower.contains("(from\t") {
-      match parse_relative_color(lower) {
-        Some(w) => return Some(w.to_color_clipped().packed)
-        None => return None
-      }
+  // Zero-allocation fast path for named colors & bare hex (no '(').
+  if !view_contains_lparen(tv) {
+    match parse_named_css_color_v(tv) {
+      Some(c) => return Some(c)
+      None => ()
     }
-    if lower.has_prefix("rgba(") || lower.has_prefix("rgb(") {
-      return parse_rgb_fn(lower)
-    }
-    if lower.has_prefix("hsla(") || lower.has_prefix("hsl(") {
-      return parse_hsl_fn(lower)
-    }
-    if lower.has_prefix("oklch(") {
-      return parse_oklch_fn(lower)
-    }
-    if lower.has_prefix("oklab(") {
-      return parse_oklab_fn(lower)
-    }
-    if lower.has_prefix("lab(") {
-      return parse_lab_fn(lower)
-    }
-    if lower.has_prefix("lch(") {
-      return parse_lch_fn(lower)
-    }
-    if lower.has_prefix("hwb(") {
-      return parse_hwb_fn(lower)
-    }
-    if lower.has_prefix("color(") {
-      return parse_color_space_fn(lower).map(fn(w) {
-        w.to_color_clipped().packed
-      })
-    }
-    if lower.has_prefix("color-mix(") {
-      return parse_color_mix_fn(lower)
+    if len == 3 || len == 4 || len == 6 || len == 8 {
+      return parse_hex_view(tv)
     }
     return None
   }
-  match parse_named_css_color(lower) {
-    Some(c) => return Some(c)
-    None => ()
+  // Zero-allocation fast path when already lowercase ASCII (common case).
+  let lv : StringView = if view_has_upper(tv) {
+    tv.to_owned().to_lower()
+  } else {
+    tv
   }
-  if len == 3 || len == 4 || len == 6 || len == 8 {
-    return parse_hex_view(tv)
+  if lv.contains("(from ") || lv.contains("(from\t") {
+    match parse_relative_color(lv.to_owned()) {
+      Some(w) => return Some(w.to_color_clipped().packed)
+      None => return None
+    }
+  }
+  if lv.has_prefix("rgba(") || lv.has_prefix("rgb(") {
+    return parse_rgb_fn_v(lv)
+  }
+  if lv.has_prefix("oklch(") {
+    return parse_oklch_fn_v(lv)
+  }
+  if lv.has_prefix("oklab(") {
+    return parse_oklab_fn_v(lv)
+  }
+  let lower = lv.to_owned()
+  if lower.has_prefix("hsla(") || lower.has_prefix("hsl(") {
+    return parse_hsl_fn(lower)
+  }
+  if lower.has_prefix("lab(") {
+    return parse_lab_fn(lower)
+  }
+  if lower.has_prefix("lch(") {
+    return parse_lch_fn(lower)
+  }
+  if lower.has_prefix("hwb(") {
+    return parse_hwb_fn(lower)
+  }
+  if lower.has_prefix("color(") {
+    return parse_color_space_fn(lower).map(fn(w) { w.to_color_clipped().packed })
+  }
+  if lower.has_prefix("color-mix(") {
+    return parse_color_mix_fn(lower)
   }
   None
 }
