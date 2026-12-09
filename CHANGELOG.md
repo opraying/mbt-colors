@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
 ### Performance (bit-identical output)
 - `srgb_to_linear`: exact 8-bit channel values (`k / 255.0`, e.g. every `Color::to_rgba` channel) come from the existing 256-entry table built by the same formula instead of `pow`; other inputs are unchanged.
