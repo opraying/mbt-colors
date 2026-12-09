@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Performance (bit-identical output)
+- `srgb_to_linear`: exact 8-bit channel values (`k / 255.0`, e.g. every `Color::to_rgba` channel) come from the existing 256-entry table built by the same formula instead of `pow`; other inputs are unchanged.
+- `contrast_apca`: the `pow(c, 2.4)` channel term uses the same exact 8-bit table trick; the per-call closure is gone. `wcag_contrast` / `contrast_apca` on 8-bit colors are ~3.3x faster.
+- `solve_for_contrast` / `ensure_contrast`: background luminance computed once per solve (not per candidate), the best candidate's ratio cached instead of recomputed, no per-step tuples. `generate_accessible_scale` and the WCAG re-check in `generate_surface_scheme` share one memo of evaluated bisection candidates per (seed, background), and derive `WcagLevel` from the ratio already computed. `generate_surface_scheme` ~1.3x faster.
+- CSS parser: `hsl()`/`hsla()`, `hwb()`, `lab()`, `lch()` and `color()` parse over views of the input (no lowercase copy, token strings or argument arrays of strings).
+
+### Cleanup
+- Removed the String-wrapper parser helpers superseded by their `StringView` versions (`parse_color_fn_parts`, `parse_unit_or_pct`, `parse_angle_rad`, `split_color_args`, `parse_alpha_channel`).
+
 ## 0.4.1
 - Fixed unreadable black text on saturated solid fills (`ColorsDesign/accessible_theme.mbt`). The private `pick_on_color` compared black and white by WCAG 2.1 ratio only; WCAG 2.1 weights the green channel at `0.7152`, so mid-lightness green / teal / cyan / orange buttons (`#16a34a`, `#059669`, `#22c55e`, `#f97316`) got near-black text.
   - New `prefers_dark_on_fill` / `pick_on_fill`: dark ink only when the fill is genuinely light (OKLCH `L >= on_fill_dark_text_min_oklch_l` = 76) **and** APCA rates dark text at least `on_fill_dark_text_min_apca_gain` (15 Lc) better than white; everything else gets white.

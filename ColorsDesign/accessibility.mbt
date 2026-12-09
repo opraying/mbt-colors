@@ -22,17 +22,36 @@ pub fn relative_luminance(c : @Colors.Rgba) -> Double {
 ///|
 /// WCAG 2.1 contrast ratio in `[1.0, 21.0]`.
 pub fn wcag_contrast(fg : @Colors.Rgba, bg : @Colors.Rgba) -> Double {
+  wcag_contrast_lum(fg, bg, relative_luminance(bg))
+}
+
+///|
+/// `wcag_contrast(fg, bg)` given `bg_lum == relative_luminance(bg)`, so
+/// solvers comparing many candidates against one background compute its
+/// luminance once (identical result).
+fn wcag_contrast_lum(
+  fg : @Colors.Rgba,
+  bg : @Colors.Rgba,
+  bg_lum : Double,
+) -> Double {
   let over = if fg.a < 1.0 { @ColorsBlend.alpha_over(fg, bg) } else { fg }
   let l1 = relative_luminance(over)
-  let l2 = relative_luminance(bg)
-  let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) }
-  (hi + 0.05) / (lo + 0.05)
+  if l1 >= bg_lum {
+    (l1 + 0.05) / (bg_lum + 0.05)
+  } else {
+    (bg_lum + 0.05) / (l1 + 0.05)
+  }
 }
 
 ///|
 /// Classify WCAG 2.1 conformance level for normal text (`AA >= 4.5`, `AAA >= 7.0`, `AaLarge >= 3.0`).
 pub fn wcag_level(fg : @Colors.Rgba, bg : @Colors.Rgba) -> WcagLevel {
-  let r = wcag_contrast(fg, bg)
+  wcag_level_of_ratio(wcag_contrast(fg, bg))
+}
+
+///|
+/// WCAG level for an already computed contrast ratio.
+fn wcag_level_of_ratio(r : Double) -> WcagLevel {
   if r >= 7.0 {
     Aaa
   } else if r >= 4.5 {
@@ -69,17 +88,6 @@ pub fn meets_wcag_aaa(
 /// Positive `Lc` = dark text on light background; negative `Lc` = light text on dark background.
 pub fn contrast_apca(text~ : @Colors.Rgba, bg~ : @Colors.Rgba) -> Double {
   let fg = if text.a < 1.0 { @ColorsBlend.alpha_over(text, bg) } else { text }
-  let apca_y = fn(c : @Colors.Rgba) -> Double {
-    let r = @math.pow(c.r.max(0.0).min(1.0), 2.4)
-    let g = @math.pow(c.g.max(0.0).min(1.0), 2.4)
-    let b = @math.pow(c.b.max(0.0).min(1.0), 2.4)
-    let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
-    if y < 0.022 {
-      y + @math.pow(0.022 - y, 1.414)
-    } else {
-      y
-    }
-  }
   let yt = apca_y(fg)
   let yb = apca_y(bg)
   if (yb - yt).abs() < 0.0005 {
@@ -96,6 +104,41 @@ pub fn contrast_apca(text~ : @Colors.Rgba, bg~ : @Colors.Rgba) -> Double {
     (sapc - 0.027) * 100.0
   } else {
     (sapc + 0.027) * 100.0
+  }
+}
+
+///|
+/// `pow(k / 255, 2.4)` for every 8-bit channel value (same expression as
+/// the APCA formula, so lookups are bit-identical).
+let apca_u8_pow24_lut : FixedArray[Double] = FixedArray::makei(256, fn(i) {
+  @math.pow(i.to_double() / 255.0, 2.4)
+})
+
+///|
+/// APCA `pow(c, 2.4)` on a channel clamped to `[0, 1]`; exact 8-bit values
+/// (`c == k / 255.0`) are looked up instead of calling `pow`.
+fn apca_pow24(c : Double) -> Double {
+  let v = c.max(0.0).min(1.0)
+  if v > 0.0 {
+    let k = (v * 255.0 + 0.5).to_int()
+    if k.to_double() / 255.0 == v {
+      return apca_u8_pow24_lut.unsafe_get(k)
+    }
+  }
+  @math.pow(v, 2.4)
+}
+
+///|
+/// APCA screen luminance `Y` with the soft black clamp.
+fn apca_y(c : @Colors.Rgba) -> Double {
+  let r = apca_pow24(c.r)
+  let g = apca_pow24(c.g)
+  let b = apca_pow24(c.b)
+  let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
+  if y < 0.022 {
+    y + @math.pow(0.022 - y, 1.414)
+  } else {
+    y
   }
 }
 
@@ -121,12 +164,13 @@ pub fn ensure_contrast(
   } else {
     @Colors.Rgba::white().with_alpha(fg.a)
   }
+  let bg_l = relative_luminance(bg)
   for _ in 0..<20 {
     let mid = (lo + hi) * 0.5
     let cand = @ColorsBlend.to_srgb_gamut(
       @Colors.WideColor::from_oklch({ ..ok, l: mid, }),
     )
-    if wcag_contrast(cand, bg) >= min_ratio {
+    if wcag_contrast_lum(cand, bg, bg_l) >= min_ratio {
       best = cand
       if go_darker {
         lo = mid

@@ -214,7 +214,24 @@ fn clamp01(value : Double) -> Double {
 
 ///|
 /// sRGB gamma transfer function (sRGB -> linear).
+///
+/// 8-bit channel values (`value == k / 255.0` exactly, e.g. any `Color::to_rgba`
+/// channel) are served from `srgb_u8_to_linear_lut`, whose entries are
+/// computed by the very same formula, so results are bit-identical with no
+/// `pow` call; every other input evaluates the formula directly.
 pub fn srgb_to_linear(value : Double) -> Double {
+  if value > 0.0 && value <= 1.0 {
+    let k = (value * 255.0 + 0.5).to_int()
+    if k.to_double() / 255.0 == value {
+      return srgb_u8_to_linear_lut.unsafe_get(k)
+    }
+  }
+  srgb_to_linear_formula(value)
+}
+
+///|
+/// The sRGB -> linear transfer formula (IEC 61966-2-1).
+fn srgb_to_linear_formula(value : Double) -> Double {
   if value <= 0.04045 {
     value / 12.92
   } else {
@@ -333,7 +350,7 @@ fn linear_to_srgb_fast(value : Double) -> Double {
 /// 256-entry LUT mapping 8-bit sRGB channel `[0..255]` directly to linear `[0.0..1.0]`.
 /// Eliminates `libm pow(x, 2.4)` on all 8-bit `Color` / `RGBColor` hot paths.
 let srgb_u8_to_linear_lut : FixedArray[Double] = FixedArray::makei(256, fn(i) {
-  srgb_to_linear(i.to_double() / 255.0)
+  srgb_to_linear_formula(i.to_double() / 255.0)
 })
 
 ///|

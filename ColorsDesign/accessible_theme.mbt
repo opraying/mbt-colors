@@ -63,6 +63,41 @@ pub fn solve_for_contrast(
   target_ratio : Double,
   prefer_darker? : Bool,
 ) -> @Colors.Rgba {
+  solve_for_contrast_memo(
+    seed,
+    background,
+    target_ratio,
+    prefer_darker,
+    ContrastMemo::new(),
+  )
+}
+
+///|
+/// Gamut-mapped candidates already evaluated for one `(seed, background)`
+/// pair, keyed by OKLCH lightness. Solving several targets for the same pair
+/// (`generate_accessible_scale`) walks the same bisection tree from the same
+/// interval, so the shared upper levels are evaluated once. Candidates are
+/// pure functions of `(seed, l)`, so reuse is exact.
+/// Keys are the bit patterns of `l` (exact: `0.0` and `-0.0` stay distinct).
+priv struct ContrastMemo {
+  index : Map[UInt64, Int32]
+  colors : Array[@Colors.Rgba]
+  ratios : Array[Double]
+}
+
+///|
+fn ContrastMemo::new() -> ContrastMemo {
+  { index: Map([], capacity=64), colors: [], ratios: [], }
+}
+
+///|
+fn solve_for_contrast_memo(
+  seed : @Colors.Rgba,
+  background : @Colors.Rgba,
+  target_ratio : Double,
+  prefer_darker : Bool?,
+  memo : ContrastMemo,
+) -> @Colors.Rgba {
   let target = if target_ratio < 1.0 { 1.0 } else { target_ratio }
   let ok = seed.to_oklch()
   let bg_lum = relative_luminance(background)
@@ -71,36 +106,47 @@ pub fn solve_for_contrast(
     None => bg_lum >= 0.1791287847477921
   }
   let bg_ok = background.to_oklch()
-  // Chroma gently tapers at extreme lightnesses so very light/dark steps stay clean.
-  let eval = fn(l : Double) -> (@Colors.Rgba, Double) {
-    let dist_edge = if l < 50.0 { l / 50.0 } else { (100.0 - l) / 50.0 }
-    let taper = if dist_edge < 0.25 {
-      0.30 + 0.70 * (dist_edge / 0.25)
-    } else {
-      1.0
-    }
-    let candidate = @ColorsBlend.to_srgb_gamut(
-      @Colors.WideColor::from_oklch({ l, c: ok.c * taper, h: ok.h, a: 1.0, }),
-    )
-    let ratio = wcag_contrast(candidate, background)
-    (candidate, ratio)
-  }
-  // Search interval [l_near_bg, l_far_from_bg]
+  // Search interval [l_near_bg, l_far_from_bg]. `bg_lum` is reused for every
+  // candidate ratio and `best_r` caches `wcag_contrast(best_c, background)`.
   let mut lo = bg_ok.l
   let mut hi = if go_darker { 0.0 } else { 100.0 }
-  let (far_c, far_r) = eval(hi)
+  // Evaluate (or reuse) the candidate at lightness `l`; sets `cur_c` / `cur_r`.
+  let mut cur_c = background
+  let mut cur_r = 0.0
+  let eval = fn(l : Double) {
+    let key = l.reinterpret_as_uint64()
+    match memo.index.get(key) {
+      Some(at) => {
+        cur_c = memo.colors.unsafe_get(at)
+        cur_r = memo.ratios.unsafe_get(at)
+      }
+      None => {
+        cur_c = contrast_candidate(ok, l)
+        cur_r = wcag_contrast_lum(cur_c, background, bg_lum)
+        memo.index.set(key, memo.colors.length())
+        memo.colors.push(cur_c)
+        memo.ratios.push(cur_r)
+      }
+    }
+  }
+  eval(hi)
+  let far_c = cur_c
+  let far_r = cur_r
   if far_r <= target {
     return far_c
   }
   let mut best_c = far_c
+  let mut best_r = far_r
   let mut best_err = (far_r - target).abs()
   for _ in 0..<18 {
     let mid = 0.5 * (lo + hi)
-    let (c, r) = eval(mid)
+    eval(mid)
+    let c = cur_c
+    let r = cur_r
     let err = (r - target).abs()
-    if err < best_err ||
-      (r >= target && wcag_contrast(best_c, background) < target) {
+    if err < best_err || (r >= target && best_r < target) {
       best_c = c
+      best_r = r
       best_err = err
     }
     if r < target {
@@ -110,13 +156,28 @@ pub fn solve_for_contrast(
     }
   }
   // Prefer the upper side (`hi`) when `best_c` is slightly below target by rounding.
-  if wcag_contrast(best_c, background) < target {
-    let (hi_c, hi_r) = eval(hi)
-    if hi_r >= target {
-      return hi_c
+  if best_r < target {
+    eval(hi)
+    if cur_r >= target {
+      return cur_c
     }
   }
   best_c
+}
+
+///|
+/// Gamut-mapped candidate at OKLCH lightness `l` for `solve_for_contrast`.
+/// Chroma gently tapers at extreme lightnesses so very light/dark steps stay clean.
+fn contrast_candidate(ok : @Colors.Oklch, l : Double) -> @Colors.Rgba {
+  let dist_edge = if l < 50.0 { l / 50.0 } else { (100.0 - l) / 50.0 }
+  let taper = if dist_edge < 0.25 {
+    0.30 + 0.70 * (dist_edge / 0.25)
+  } else {
+    1.0
+  }
+  @ColorsBlend.to_srgb_gamut(
+    @Colors.WideColor::from_oklch({ l, c: ok.c * taper, h: ok.h, a: 1.0, }),
+  )
 }
 
 ///|
@@ -133,16 +194,23 @@ pub fn generate_accessible_scale(
     None => default_accessible_targets()
   }
   let steps : Array[AccessibleScaleStep] = []
+  let memo = ContrastMemo::new()
   for pair in pairs {
     let (step_name, target_contrast) = pair
-    let solved = solve_for_contrast(seed, background, target_contrast)
+    let solved = solve_for_contrast_memo(
+      seed,
+      background,
+      target_contrast,
+      None,
+      memo,
+    )
     let col = solved.to_color()
     let solved_rgba = col.to_rgba()
     let ok = solved_rgba.to_oklch()
     let lab = solved_rgba.to_lab()
     let wcag = wcag_contrast(solved_rgba, background)
     let apca = contrast_apca(text=solved_rgba, bg=background)
-    let level = wcag_level(solved_rgba, background)
+    let level = wcag_level_of_ratio(wcag)
     steps.push({
       name: step_name,
       target_contrast,
@@ -504,8 +572,15 @@ fn ensure_or_keep(
   // The bisection can settle a hair below the floor and 8-bit quantization
   // (`to_color`) can shave a little more, so verify the quantized color and
   // aim progressively higher.
+  let memo = ContrastMemo::new()
   for bump in [0.0, 0.02, 0.06, 0.15, 0.3] {
-    let solved = solve_for_contrast(fg_rgba, bg_rgba, min_ratio + bump).to_color()
+    let solved = solve_for_contrast_memo(
+      fg_rgba,
+      bg_rgba,
+      min_ratio + bump,
+      None,
+      memo,
+    ).to_color()
     if wcag_contrast(solved.to_rgba(), bg_rgba) >= min_ratio {
       return solved
     }
@@ -784,7 +859,7 @@ fn make_audit(
   let bg_rgba = bg.to_rgba()
   let wcag = wcag_contrast(fg_rgba, bg_rgba)
   let apca = contrast_apca(text=fg_rgba, bg=bg_rgba)
-  let level = wcag_level(fg_rgba, bg_rgba)
+  let level = wcag_level_of_ratio(wcag)
   { pair, fg, bg, wcag, apca, level, required, passed: wcag >= required, }
 }
 
