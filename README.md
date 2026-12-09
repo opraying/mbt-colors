@@ -20,3 +20,5 @@ Zero-FFI pure-MoonBit color standard library (`native + wasm + js`) shared acros
 ## License
 
 Apache-2.0 (see [LICENSE](LICENSE)). Color space types `RGBColor`, `LinearRGBColor`, `XYZColor`, `LUVColor` and conversion traits are adapted from `moonbit-community/colors` under the MIT License.
+
+Commands and invariants are in [`AGENTS.md`](AGENTS.md). Release notes are in [`CHANGELOG.md`](CHANGELOG.md).
