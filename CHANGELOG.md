@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.3] - 2026-12-12
+
+_Changes since `bea5a5a6bbb2244f7d6b86021de36cd6c7980810`_
+
+### Bug Fixes
+
+- fix(package): ship only packages and standard docs (#1) (`d1bf578`)
+
 ## 0.4.2
 
 ### Performance (bit-identical output)
@@ -71,3 +79,4 @@
 
 ## 0.1.0
 - Initial release unifying `moonbit-community/colors` (MIT) and `holt/core/color`.
+
