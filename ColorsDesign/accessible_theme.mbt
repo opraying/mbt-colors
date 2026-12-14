@@ -193,7 +193,7 @@ pub fn generate_accessible_scale(
     Some(t) => t
     None => default_accessible_targets()
   }
-  let steps : Array[AccessibleScaleStep] = []
+  let steps : Array[AccessibleScaleStep] = Array(capacity=pairs.length())
   let memo = ContrastMemo::new()
   for pair in pairs {
     let (step_name, target_contrast) = pair
@@ -237,7 +237,7 @@ pub fn hsl_naive_scale(
 ) -> Array[@Colors.Color] {
   let n = if steps < 2 { 2 } else { steps }
   let hsl = seed.to_hsl()
-  let out : Array[@Colors.Color] = []
+  let out : Array[@Colors.Color] = Array(capacity=n)
   for i in 0..<n {
     let t = i.to_double() / (n - 1).to_double()
     let l = 96.0 - t * 82.0
@@ -252,15 +252,19 @@ pub fn hsl_naive_scale(
 /// Compute the full `N x N` WCAG contrast ratio matrix for a list of colors.
 pub fn contrast_matrix(palette : Array[@Colors.Color]) -> Array[Array[Double]] {
   let n = palette.length()
-  let rgbas : Array[@Colors.Rgba] = []
+  let rgbas : Array[@Colors.Rgba] = Array(capacity=n)
+  let lums : Array[Double] = Array(capacity=n)
   for c in palette {
-    rgbas.push(c.to_rgba())
+    let rgba = c.to_rgba()
+    rgbas.push(rgba)
+    lums.push(relative_luminance(rgba))
   }
-  let mat : Array[Array[Double]] = []
+  let mat : Array[Array[Double]] = Array(capacity=n)
   for i in 0..<n {
-    let row : Array[Double] = []
+    let row : Array[Double] = Array(capacity=n)
+    let fg = rgbas[i]
     for j in 0..<n {
-      row.push(wcag_contrast(rgbas[i], rgbas[j]))
+      row.push(wcag_contrast_lum(fg, rgbas[j], lums[j]))
     }
     mat.push(row)
   }
@@ -487,6 +491,7 @@ pub fn pick_on_fill(bg : @Colors.Color) -> @Colors.Color {
 
 ///|
 /// A solid fill and the foreground that sits on it, solved together.
+#valtype
 #derive(Eq, Debug)
 pub(all) struct FillPair {
   /// The fill, possibly nudged in OKLCH lightness from the requested color.
@@ -498,16 +503,15 @@ pub(all) struct FillPair {
 }
 
 ///|
-fn fill_pair_passes(
+fn fill_pair_passes_rgba(
   fill : @Colors.Color,
-  on : @Colors.Color,
+  on_rgba : @Colors.Rgba,
   min_ratio : Double,
   min_apca : Double,
 ) -> Bool {
   let f = fill.to_rgba()
-  let o = on.to_rgba()
-  wcag_contrast(o, f) >= min_ratio &&
-  contrast_apca(text=o, bg=f).abs() >= min_apca
+  wcag_contrast(on_rgba, f) >= min_ratio &&
+  contrast_apca(text=on_rgba, bg=f).abs() >= min_apca
 }
 
 ///|
@@ -525,7 +529,8 @@ pub fn solve_fill_pair(
   min_apca~ : Double = 60.0,
 ) -> FillPair {
   let on = pick_on_fill(fill)
-  if fill_pair_passes(fill, on, min_ratio, min_apca) {
+  let on_rgba = on.to_rgba()
+  if fill_pair_passes_rgba(fill, on_rgba, min_ratio, min_apca) {
     return { fill, on, adjusted: false, }
   }
   let dark_text = on != on_fill_white()
@@ -544,7 +549,7 @@ pub fn solve_fill_pair(
     let cand = @ColorsBlend.to_srgb_gamut(
       @Colors.WideColor::from_oklch({ ..ok, l: mid, }),
     ).to_color()
-    if fill_pair_passes(cand, on, min_ratio, min_apca) {
+    if fill_pair_passes_rgba(cand, on_rgba, min_ratio, min_apca) {
       best = cand
       pass = mid
     } else {
@@ -586,6 +591,16 @@ fn ensure_or_keep(
     }
   }
   ensure_contrast(fg_rgba, bg_rgba, min_ratio=min_ratio + 0.05).to_color()
+}
+
+///|
+#inline
+fn resolve_fill(c : @Colors.Color, enforce_wcag : Bool) -> FillPair {
+  if enforce_wcag {
+    solve_fill_pair(c)
+  } else {
+    { fill: c, on: pick_on_fill(c), adjusted: false, }
+  }
 }
 
 ///|
@@ -696,15 +711,9 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
   // picked perceptually and, under `enforce_wcag`, the fill itself is nudged
   // in OKLCH lightness until the pair is readable. Soft backgrounds, accent
   // text, and the scales below keep deriving from the raw seed hues.
-  let solve_fill = fn(c : @Colors.Color) -> (@Colors.Color, @Colors.Color) {
-    if seed.enforce_wcag {
-      let p = solve_fill_pair(c)
-      (p.fill, p.on)
-    } else {
-      (c, pick_on_fill(c))
-    }
-  }
-  let (accent_fill, on_accent) = solve_fill(accent)
+  let accent_pair = resolve_fill(accent, seed.enforce_wcag)
+  let accent_fill = accent_pair.fill
+  let on_accent = accent_pair.on
   let accent_bg = if seed.is_dark {
     mix_ok(surface, accent, (0.18 + c * 0.06).min(0.35))
   } else {
@@ -732,7 +741,9 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
 
   // Semantic accents + soft backgrounds + WCAG-guaranteed foregrounds
   let success = seed.success
-  let (success_fill, on_success) = solve_fill(success)
+  let success_pair = resolve_fill(success, seed.enforce_wcag)
+  let success_fill = success_pair.fill
+  let on_success = success_pair.on
   let success_soft = mix_ok(
     surface,
     success,
@@ -743,7 +754,9 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
     },
   )
   let warning = seed.warning
-  let (warning_fill, on_warning) = solve_fill(warning)
+  let warning_pair = resolve_fill(warning, seed.enforce_wcag)
+  let warning_fill = warning_pair.fill
+  let on_warning = warning_pair.on
   let warning_soft = mix_ok(
     surface,
     warning,
@@ -754,7 +767,9 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
     },
   )
   let danger = seed.danger
-  let (danger_fill, on_danger) = solve_fill(danger)
+  let danger_pair = resolve_fill(danger, seed.enforce_wcag)
+  let danger_fill = danger_pair.fill
+  let on_danger = danger_pair.on
   let danger_soft = mix_ok(
     surface,
     danger,
@@ -765,7 +780,9 @@ pub fn generate_surface_scheme(seed : ThemeSeed) -> SurfaceScheme {
     },
   )
   let info = seed.info
-  let (info_fill, on_info) = solve_fill(info)
+  let info_pair = resolve_fill(info, seed.enforce_wcag)
+  let info_fill = info_pair.fill
+  let on_info = info_pair.on
   let info_soft = mix_ok(surface, info, if seed.is_dark { 0.22 } else { 0.14 })
   let selection = accent.with_alpha(if seed.is_dark { 0.32 } else { 0.24 })
 

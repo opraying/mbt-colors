@@ -7,7 +7,26 @@
 /// - `TonalPalette`: Material 3 tonal palette generator with guaranteed contrast by tone delta
 
 ///|
+#valtype
+priv struct Vec3 {
+  x : Double
+  y : Double
+  z : Double
+}
+
+///|
+#valtype
+priv struct SolvedJ {
+  ok : Bool
+  r : Double
+  g : Double
+  b : Double
+  j : Double
+}
+
+///|
 /// CAM16 viewing conditions (default corresponds to standard sRGB D65 viewing).
+#unsafe_cycle_free
 #derive(Eq, Debug)
 pub struct ViewingConditions {
   n : Double
@@ -141,22 +160,20 @@ pub(all) struct Cam16 {
 }
 
 ///|
-fn srgb_to_xyz100(c : @Colors.Rgba) -> (Double, Double, Double) {
+#inline
+fn srgb_to_xyz100(c : @Colors.Rgba) -> Vec3 {
   let r = @Colors.srgb_to_linear(c.r.max(0.0).min(1.0)) * 100.0
   let g = @Colors.srgb_to_linear(c.g.max(0.0).min(1.0)) * 100.0
   let b = @Colors.srgb_to_linear(c.b.max(0.0).min(1.0)) * 100.0
   let x = 0.41233895 * r + 0.35762064 * g + 0.18051042 * b
   let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
   let z = 0.01932141 * r + 0.11916382 * g + 0.95034478 * b
-  (x, y, z)
+  { x, y, z, }
 }
 
 ///|
-fn xyz100_to_lin_srgb(
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
+#inline
+fn xyz100_to_lin_srgb(x : Double, y : Double, z : Double) -> Vec3 {
   let r = (
       3.2413774792388685 * x - 1.5376652402851851 * y - 0.49885366846268053 * z
     ) /
@@ -169,7 +186,7 @@ fn xyz100_to_lin_srgb(
       0.05562093689691305 * x - 0.20395524564742123 * y + 1.0571799111220335 * z
     ) /
     100.0
-  (r, g, b)
+  { x: r, y: g, z: b, }
 }
 
 ///|
@@ -223,8 +240,8 @@ pub fn Cam16::from_rgba(
   c : @Colors.Rgba,
   vc~ : ViewingConditions = ViewingConditions::default(),
 ) -> Cam16 {
-  let (x, y, z) = srgb_to_xyz100(c)
-  Cam16::from_xyz(x, y, z, vc~)
+  let xyz = srgb_to_xyz100(c)
+  Cam16::from_xyz(xyz.x, xyz.y, xyz.z, vc~)
 }
 
 ///|
@@ -314,9 +331,9 @@ pub fn Hct::new(hue : Double, chroma : Double, tone : Double) -> Hct {
 ///|
 /// Convert sRGB `Rgba` to Material 3 `Hct`.
 pub fn Hct::from_rgba(c : @Colors.Rgba) -> Hct {
-  let cam = Cam16::from_rgba(c)
-  let (_, y, _) = srgb_to_xyz100(c)
-  { hue: cam.hue, chroma: cam.chroma, tone: lstar_from_y(y), }
+  let xyz = srgb_to_xyz100(c)
+  let cam = Cam16::from_xyz(xyz.x, xyz.y, xyz.z)
+  { hue: cam.hue, chroma: cam.chroma, tone: lstar_from_y(xyz.y), }
 }
 
 ///|
@@ -325,8 +342,18 @@ pub fn Hct::from_color(c : @Colors.Color) -> Hct {
 }
 
 ///|
-/// Fast inverse CAM16 with precomputed hue trig & `vc_alpha_scale` (eliminates ~1400 trig/pow calls per HCT solve).
-fn cam16_jch_to_xyz_precomputed(
+#inline
+fn inv_resp(v : Double, inv_fl100 : Double) -> Double {
+  let av = v.abs()
+  let base = (27.13 * av / (400.0 - av)).max(0.0)
+  let sign = if v < 0.0 { -1.0 } else { 1.0 }
+  sign * inv_fl100 * @math.pow(base, 1.0 / 0.42)
+}
+
+///|
+/// Fast inverse CAM16 cone responses with precomputed hue trig & `vc_alpha_scale`.
+#inline
+fn cam16_jch_to_rgb_f_precomputed(
   j : Double,
   c : Double,
   h_sin : Double,
@@ -336,7 +363,7 @@ fn cam16_jch_to_xyz_precomputed(
   inv_cz : Double,
   inv_fl100 : Double,
   vc : ViewingConditions,
-) -> (Double, Double, Double) {
+) -> Vec3 {
   let alpha = if c == 0.0 || j == 0.0 { 0.0 } else { c / (j * 0.01).sqrt() }
   let t = @math.pow(alpha * inv_alpha_scale, 1.0 / 0.9)
   let ac = vc.aw * @math.pow(j * 0.01, inv_cz)
@@ -350,19 +377,10 @@ fn cam16_jch_to_xyz_precomputed(
   let r_a = (460.0 * p2 + 451.0 * a + 288.0 * b) / 1403.0
   let g_a = (460.0 * p2 - 891.0 * a - 261.0 * b) / 1403.0
   let b_a = (460.0 * p2 - 220.0 * a - 6300.0 * b) / 1403.0
-  let inv_resp = fn(v : Double) -> Double {
-    let av = v.abs()
-    let base = (27.13 * av / (400.0 - av)).max(0.0)
-    let sign = if v < 0.0 { -1.0 } else { 1.0 }
-    sign * inv_fl100 * @math.pow(base, 1.0 / 0.42)
-  }
-  let r_f = inv_resp(r_a) / vc.rgb_d.0
-  let g_f = inv_resp(g_a) / vc.rgb_d.1
-  let b_f = inv_resp(b_a) / vc.rgb_d.2
-  let x = 1.86206786 * r_f - 1.01125463 * g_f + 0.14918677 * b_f
-  let y = 0.38752654 * r_f + 0.62144744 * g_f - 0.00897398 * b_f
-  let z = -0.01584150 * r_f - 0.03412294 * g_f + 1.04996444 * b_f
-  (x, y, z)
+  let r_f = inv_resp(r_a, inv_fl100) / vc.rgb_d.0
+  let g_f = inv_resp(g_a, inv_fl100) / vc.rgb_d.1
+  let b_f = inv_resp(b_a, inv_fl100) / vc.rgb_d.2
+  { x: r_f, y: g_f, z: b_f, }
 }
 
 ///|
@@ -379,12 +397,16 @@ fn solve_lin_srgb_for_j(
   inv_cz : Double,
   inv_fl100 : Double,
   vc : ViewingConditions,
-) -> (Double, Double, Double, Double)? {
+) -> SolvedJ {
   let mut lo = 0.0
   let mut hi = 100.0
   let mut y_lo = 0.0
   let mut y_hi = 100.0
-  let mut best_lin : (Double, Double, Double, Double)? = None
+  let mut solved = false
+  let mut best_r = 0.0
+  let mut best_g = 0.0
+  let mut best_b = 0.0
+  let mut best_j = 0.0
   for iter in 0..<12 {
     let mid = if iter == 0 && j_guess > 0.5 && j_guess < 99.5 {
       j_guess
@@ -399,21 +421,26 @@ fn solve_lin_srgb_for_j(
     } else {
       (lo + hi) * 0.5
     }
-    let (x, y, z) = cam16_jch_to_xyz_precomputed(
+    let f = cam16_jch_to_rgb_f_precomputed(
       mid, chroma, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100, vc,
     )
+    let y = 0.38752654 * f.x + 0.62144744 * f.y - 0.00897398 * f.z
     if (y - target_y).abs() < 0.015 {
-      let (r, g, b) = xyz100_to_lin_srgb(x, y, z)
+      let x = 1.86206786 * f.x - 1.01125463 * f.y + 0.14918677 * f.z
+      let z = -0.01584150 * f.x - 0.03412294 * f.y + 1.04996444 * f.z
+      let lin = xyz100_to_lin_srgb(x, y, z)
       let eps = 1.0e-4
-      if r >= -eps &&
-        r <= 1.0 + eps &&
-        g >= -eps &&
-        g <= 1.0 + eps &&
-        b >= -eps &&
-        b <= 1.0 + eps {
-        best_lin = Some(
-          (r.max(0.0).min(1.0), g.max(0.0).min(1.0), b.max(0.0).min(1.0), mid),
-        )
+      if lin.x >= -eps &&
+        lin.x <= 1.0 + eps &&
+        lin.y >= -eps &&
+        lin.y <= 1.0 + eps &&
+        lin.z >= -eps &&
+        lin.z <= 1.0 + eps {
+        solved = true
+        best_r = lin.x.max(0.0).min(1.0)
+        best_g = lin.y.max(0.0).min(1.0)
+        best_b = lin.z.max(0.0).min(1.0)
+        best_j = mid
       }
       break
     }
@@ -425,7 +452,7 @@ fn solve_lin_srgb_for_j(
       y_hi = y
     }
   }
-  best_lin
+  { ok: solved, r: best_r, g: best_g, b: best_b, j: best_j, }
 }
 
 ///|
@@ -455,44 +482,45 @@ pub fn Hct::to_rgba(self : Hct) -> @Colors.Rgba {
   let inv_cz = 1.0 / (vc.c * vc.z)
   let inv_fl100 = 100.0 / vc.fl
   // Fast path: requested chroma is already in gamut (warm-started at J ≈ tone).
-  match
-    solve_lin_srgb_for_j(
-      chroma, target_y, tone, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100,
-      vc,
-    ) {
-    Some((r, g, b, _)) =>
-      return @Colors.Rgba::new(
-        @Colors.linear_to_srgb(r),
-        @Colors.linear_to_srgb(g),
-        @Colors.linear_to_srgb(b),
-      )
-    None => ()
+  let fast = solve_lin_srgb_for_j(
+    chroma, target_y, tone, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100,
+    vc,
+  )
+  if fast.ok {
+    return @Colors.Rgba::new(
+      @Colors.linear_to_srgb(fast.r),
+      @Colors.linear_to_srgb(fast.g),
+      @Colors.linear_to_srgb(fast.b),
+    )
   }
   // Binary search maximum achievable chroma in [0, chroma] with warm-started J.
   let mut lo = 0.0
   let mut hi = chroma
   let mut j_guess = tone
   let gray_lin = (target_y / 100.0).max(0.0).min(1.0)
-  let mut best = (gray_lin, gray_lin, gray_lin)
+  let mut best_r = gray_lin
+  let mut best_g = gray_lin
+  let mut best_b = gray_lin
   for _ in 0..<12 {
     let mid = (lo + hi) * 0.5
-    match
-      solve_lin_srgb_for_j(
-        mid, target_y, j_guess, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100,
-        vc,
-      ) {
-      Some((r, g, b, solved_j)) => {
-        best = (r, g, b)
-        j_guess = solved_j
-        lo = mid
-      }
-      None => hi = mid
+    let sol = solve_lin_srgb_for_j(
+      mid, target_y, j_guess, h_sin, h_cos, p1, inv_alpha_scale, inv_cz, inv_fl100,
+      vc,
+    )
+    if sol.ok {
+      best_r = sol.r
+      best_g = sol.g
+      best_b = sol.b
+      j_guess = sol.j
+      lo = mid
+    } else {
+      hi = mid
     }
   }
   @Colors.Rgba::new(
-    @Colors.linear_to_srgb(best.0),
-    @Colors.linear_to_srgb(best.1),
-    @Colors.linear_to_srgb(best.2),
+    @Colors.linear_to_srgb(best_r),
+    @Colors.linear_to_srgb(best_g),
+    @Colors.linear_to_srgb(best_b),
   )
 }
 
@@ -503,6 +531,7 @@ pub fn Hct::to_color(self : Hct) -> @Colors.Color {
 
 ///|
 /// Material 3 `TonalPalette`: fixed `(hue, chroma)` generating any tone `0..100`.
+#valtype
 #derive(Eq, Debug)
 pub struct TonalPalette {
   hue : Double

@@ -178,10 +178,16 @@ pub fn Rgba::to_color(self : Rgba) -> Color {
 /// Format as lowercase `#rrggbb` (ignoring alpha, matching `color_model.mbt`).
 pub fn Rgba::to_hex_rgb(self : Rgba) -> String {
   let u = self.to_u24()
-  let r = (u >> 16) & 0xFFU
-  let g = (u >> 8) & 0xFFU
-  let b = u & 0xFFU
-  "#" + u32_hex_byte_lower(r) + u32_hex_byte_lower(g) + u32_hex_byte_lower(b)
+  let r = ((u >> 16) & 0xFFU).reinterpret_as_int()
+  let g = ((u >> 8) & 0xFFU).reinterpret_as_int()
+  let b = (u & 0xFFU).reinterpret_as_int()
+  let buf = StringBuilder(capacity=7)
+  buf.write_char('#')
+  // SAFETY: r, g, b are masked to 0..255 < hex_pair_lower_lut.length() (256)
+  buf.write_string(hex_pair_lower_lut.unsafe_get(r))
+  buf.write_string(hex_pair_lower_lut.unsafe_get(g))
+  buf.write_string(hex_pair_lower_lut.unsafe_get(b))
+  buf.to_string()
 }
 
 ///|

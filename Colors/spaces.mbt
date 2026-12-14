@@ -196,6 +196,7 @@ let d65_white_z : Double = 108.883
 
 ///|
 /// Clamp a `Double` between `min` and `max` (`NaN` maps to `min`).
+#inline
 fn clamp_d(value : Double, min : Double, max : Double) -> Double {
   if value.is_nan() || value < min {
     min
@@ -208,6 +209,7 @@ fn clamp_d(value : Double, min : Double, max : Double) -> Double {
 
 ///|
 /// Clamp a `Double` to `[0.0, 1.0]`.
+#inline
 fn clamp01(value : Double) -> Double {
   clamp_d(value, 0.0, 1.0)
 }
@@ -219,10 +221,12 @@ fn clamp01(value : Double) -> Double {
 /// channel) are served from `srgb_u8_to_linear_lut`, whose entries are
 /// computed by the very same formula, so results are bit-identical with no
 /// `pow` call; every other input evaluates the formula directly.
+#inline
 pub fn srgb_to_linear(value : Double) -> Double {
   if value > 0.0 && value <= 1.0 {
     let k = (value * 255.0 + 0.5).to_int()
     if k.to_double() / 255.0 == value {
+      // SAFETY: value in (0, 1] => k in [1, 255] < srgb_u8_to_linear_lut.length() (256)
       return srgb_u8_to_linear_lut.unsafe_get(k)
     }
   }
@@ -241,6 +245,7 @@ fn srgb_to_linear_formula(value : Double) -> Double {
 
 ///|
 /// Inverse sRGB gamma transfer function (linear -> sRGB).
+#inline
 pub fn linear_to_srgb(value : Double) -> Double {
   if value <= 0.0031308 {
     value * 12.92
@@ -270,11 +275,13 @@ let cbrt_01_lut : FixedArray[Double] = FixedArray::makei(257, fn(i) {
 })
 
 ///|
+#inline
 fn cbrt_fast_01(x : Double) -> Double {
   if x <= 0.004 || x > 1.0 {
     return @math.cbrt(x)
   }
-  let y = cbrt_01_lut[(x * 256.0).to_int()]
+  // SAFETY: x in (0.004, 1.0] => (x * 256.0).to_int() in [1, 256] < cbrt_01_lut.length() (257)
+  let y = cbrt_01_lut.unsafe_get((x * 256.0).to_int())
   let y3 = y * y * y
   y * (y3 + x + x) / (y3 + y3 + x)
 }
@@ -294,6 +301,7 @@ let srgb_to_linear_lut : FixedArray[Double] = FixedArray::makei(513, fn(i) {
 ///|
 /// Fast `srgb_to_linear` using exact linear segment below `0.04045` and
 /// piecewise-linear interpolation over `srgb_to_linear_lut` above it (0 `pow` calls).
+#inline
 fn srgb_to_linear_fast(value : Double) -> Double {
   if value <= 0.04045 {
     if value <= 0.0 {
@@ -307,8 +315,9 @@ fn srgb_to_linear_fast(value : Double) -> Double {
     let scaled = value * 512.0
     let idx = scaled.to_int()
     let frac = scaled - idx.to_double()
-    let y0 = srgb_to_linear_lut[idx]
-    y0 + (srgb_to_linear_lut[idx + 1] - y0) * frac
+    // SAFETY: value in (0.04045, 1.0) => idx in [20, 511] and idx + 1 <= 512 < 513
+    let y0 = srgb_to_linear_lut.unsafe_get(idx)
+    y0 + (srgb_to_linear_lut.unsafe_get(idx + 1) - y0) * frac
   }
 }
 
@@ -328,6 +337,7 @@ let linear_to_srgb_lut : FixedArray[Double] = FixedArray::makei(513, fn(i) {
 ///|
 /// Fast `linear_to_srgb` using exact linear segment below `0.0031308` and
 /// piecewise-linear interpolation over `linear_to_srgb_lut` above it (0 `pow` calls).
+#inline
 fn linear_to_srgb_fast(value : Double) -> Double {
   if value <= 0.0031308 {
     if value <= 0.0 {
@@ -341,8 +351,9 @@ fn linear_to_srgb_fast(value : Double) -> Double {
     let scaled = value * 512.0
     let idx = scaled.to_int()
     let frac = scaled - idx.to_double()
-    let y0 = linear_to_srgb_lut[idx]
-    y0 + (linear_to_srgb_lut[idx + 1] - y0) * frac
+    // SAFETY: value in (0.0031308, 1.0) => idx in [1, 511] and idx + 1 <= 512 < 513
+    let y0 = linear_to_srgb_lut.unsafe_get(idx)
+    y0 + (linear_to_srgb_lut.unsafe_get(idx + 1) - y0) * frac
   }
 }
 
@@ -354,8 +365,10 @@ let srgb_u8_to_linear_lut : FixedArray[Double] = FixedArray::makei(256, fn(i) {
 })
 
 ///|
+#inline
 fn srgb_u8_to_linear(v : Int32) -> Double {
-  srgb_u8_to_linear_lut[v.land(0xFF)]
+  // SAFETY: v.land(0xFF) is in [0, 255] < srgb_u8_to_linear_lut.length() (256)
+  srgb_u8_to_linear_lut.unsafe_get(v.land(0xFF))
 }
 
 ///|

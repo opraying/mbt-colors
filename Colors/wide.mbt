@@ -177,7 +177,16 @@ fn linear_to_rec2020(c : Double) -> Double {
 // ============================================================================
 
 ///|
-fn mat3_mul(
+#valtype
+priv struct Vec3 {
+  x : Double
+  y : Double
+  z : Double
+}
+
+///|
+#inline
+fn mat3_mul_v(
   m00 : Double,
   m01 : Double,
   m02 : Double,
@@ -190,22 +199,18 @@ fn mat3_mul(
   x : Double,
   y : Double,
   z : Double,
-) -> (Double, Double, Double) {
-  (
-    m00 * x + m01 * y + m02 * z,
-    m10 * x + m11 * y + m12 * z,
-    m20 * x + m21 * y + m22 * z,
-  )
+) -> Vec3 {
+  {
+    x: m00 * x + m01 * y + m02 * z,
+    y: m10 * x + m11 * y + m12 * z,
+    z: m20 * x + m21 * y + m22 * z,
+  }
 }
 
 ///|
-/// Bradford chromatic adaptation: XYZ-D65 -> XYZ-D50.
-pub fn xyz_d65_to_d50(
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn xyz_d65_to_d50_v(x : Double, y : Double, z : Double) -> Vec3 {
+  mat3_mul_v(
     1.0479298208405488, 0.022946793341019088, -0.05019222954313557, 0.029627815688159344,
     0.990434484573249, -0.01707382502938514, -0.009243058152591178, 0.015055144896577895,
     0.7518742899580008, x, y, z,
@@ -213,13 +218,9 @@ pub fn xyz_d65_to_d50(
 }
 
 ///|
-/// Bradford chromatic adaptation: XYZ-D50 -> XYZ-D65.
-pub fn xyz_d50_to_d65(
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn xyz_d50_to_d65_v(x : Double, y : Double, z : Double) -> Vec3 {
+  mat3_mul_v(
     0.9554734527042182, -0.023098536874261423, 0.0632593086610217, -0.028369706963208136,
     1.0099954580058226, 0.021041398966943008, 0.012314001688319899, -0.020507696433477912,
     1.3303659366080753, x, y, z,
@@ -227,12 +228,33 @@ pub fn xyz_d50_to_d65(
 }
 
 ///|
-fn lin_srgb_to_xyz_d65(
-  r : Double,
-  g : Double,
-  b : Double,
+/// Bradford chromatic adaptation: XYZ-D65 -> XYZ-D50.
+#inline
+pub fn xyz_d65_to_d50(
+  x : Double,
+  y : Double,
+  z : Double,
 ) -> (Double, Double, Double) {
-  mat3_mul(
+  let v = xyz_d65_to_d50_v(x, y, z)
+  (v.x, v.y, v.z)
+}
+
+///|
+/// Bradford chromatic adaptation: XYZ-D50 -> XYZ-D65.
+#inline
+pub fn xyz_d50_to_d65(
+  x : Double,
+  y : Double,
+  z : Double,
+) -> (Double, Double, Double) {
+  let v = xyz_d50_to_d65_v(x, y, z)
+  (v.x, v.y, v.z)
+}
+
+///|
+#inline
+fn lin_srgb_to_xyz_d65_v(r : Double, g : Double, b : Double) -> Vec3 {
+  mat3_mul_v(
     0.4123907992659595, 0.357584339383878, 0.1804807884018343, 0.21263900587151036,
     0.715168678767756, 0.07219231536073371, 0.01933081871559185, 0.11919477979462599,
     0.9505321522496607, r, g, b,
@@ -240,12 +262,9 @@ fn lin_srgb_to_xyz_d65(
 }
 
 ///|
-fn xyz_d65_to_lin_srgb(
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn xyz_d65_to_lin_srgb_v(x : Double, y : Double, z : Double) -> Vec3 {
+  mat3_mul_v(
     3.2409699419045213, -1.5373831775700935, -0.4986107602930033, -0.9692436362808798,
     1.8759675015077206, 0.04155505740717561, 0.05563007969699361, -0.20397695888897657,
     1.0569715142428786, x, y, z,
@@ -253,12 +272,9 @@ fn xyz_d65_to_lin_srgb(
 }
 
 ///|
-fn lin_p3_to_xyz_d65(
-  r : Double,
-  g : Double,
-  b : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn lin_p3_to_xyz_d65_v(r : Double, g : Double, b : Double) -> Vec3 {
+  mat3_mul_v(
     0.4865709486482162, 0.26566769316909306, 0.1982172852343625, 0.2289745640697488,
     0.6917385218365064, 0.079286914093745, 0.0, 0.04511338185890264, 1.043944368900976,
     r, g, b,
@@ -266,12 +282,9 @@ fn lin_p3_to_xyz_d65(
 }
 
 ///|
-fn xyz_d65_to_lin_p3(
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn xyz_d65_to_lin_p3_v(x : Double, y : Double, z : Double) -> Vec3 {
+  mat3_mul_v(
     2.493496911941425, -0.9313836179191239, -0.40271078445071684, -0.8294889695615747,
     1.7626640603183463, 0.023624685841943577, 0.03584583024378447, -0.07617238926804182,
     0.9568845240076872, x, y, z,
@@ -279,12 +292,9 @@ fn xyz_d65_to_lin_p3(
 }
 
 ///|
-fn lin_a98_to_xyz_d65(
-  r : Double,
-  g : Double,
-  b : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn lin_a98_to_xyz_d65_v(r : Double, g : Double, b : Double) -> Vec3 {
+  mat3_mul_v(
     0.5766690429101305, 0.1855582379065463, 0.1882286462349947, 0.29734497525053605,
     0.6273635662554661, 0.07529145849399788, 0.02703136138641234, 0.07068885253582723,
     0.9913375368376388, r, g, b,
@@ -292,12 +302,9 @@ fn lin_a98_to_xyz_d65(
 }
 
 ///|
-fn xyz_d65_to_lin_a98(
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn xyz_d65_to_lin_a98_v(x : Double, y : Double, z : Double) -> Vec3 {
+  mat3_mul_v(
     2.0415879038107465, -0.5650069742788596, -0.34473135077832956, -0.9692436362808795,
     1.8759675015077202, 0.04155505740717557, 0.013444280632031142, -0.11836239223101838,
     1.0151749943912054, x, y, z,
@@ -305,12 +312,9 @@ fn xyz_d65_to_lin_a98(
 }
 
 ///|
-fn lin_prophoto_to_xyz_d50(
-  r : Double,
-  g : Double,
-  b : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn lin_prophoto_to_xyz_d50_v(r : Double, g : Double, b : Double) -> Vec3 {
+  mat3_mul_v(
     0.7977604896723027, 0.13518583717574031, 0.0313493495815248, 0.2880711282292934,
     0.7118432178101014, 0.00008565396060525902, 0.0, 0.0, 0.8251046025104601, r,
     g, b,
@@ -318,12 +322,9 @@ fn lin_prophoto_to_xyz_d50(
 }
 
 ///|
-fn xyz_d50_to_lin_prophoto(
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn xyz_d50_to_lin_prophoto_v(x : Double, y : Double, z : Double) -> Vec3 {
+  mat3_mul_v(
     1.3457989731028281, -0.25558010007997534, -0.05110628506753401, -0.5446224939028347,
     1.5082327413132781, 0.02053603239147973, 0.0, 0.0, 1.2119675456389454, x, y,
     z,
@@ -331,12 +332,9 @@ fn xyz_d50_to_lin_prophoto(
 }
 
 ///|
-fn lin_rec2020_to_xyz_d65(
-  r : Double,
-  g : Double,
-  b : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn lin_rec2020_to_xyz_d65_v(r : Double, g : Double, b : Double) -> Vec3 {
+  mat3_mul_v(
     0.6369580483012914, 0.14461690358620832, 0.1688809751641721, 0.2627002120112671,
     0.6779980715188708, 0.05930171646986196, 0.0, 0.028072693049087428, 1.060985057710791,
     r, g, b,
@@ -344,12 +342,9 @@ fn lin_rec2020_to_xyz_d65(
 }
 
 ///|
-fn xyz_d65_to_lin_rec2020(
-  x : Double,
-  y : Double,
-  z : Double,
-) -> (Double, Double, Double) {
-  mat3_mul(
+#inline
+fn xyz_d65_to_lin_rec2020_v(x : Double, y : Double, z : Double) -> Vec3 {
+  mat3_mul_v(
     1.7166511879712674, -0.35567078377639233, -0.25336628137365974, -0.6666843518324892,
     1.6164812366349395, 0.01576854581391113, 0.017639857445310783, -0.042770613257808524,
     0.9421031212354738, x, y, z,
@@ -404,46 +399,54 @@ pub fn WideColor::from_color(c : Color) -> WideColor {
 }
 
 ///|
-/// Convert any `WideColor` into CIE XYZ-D65 `(x, y, z)` (Y in `[0, 1]` for SDR).
-pub fn WideColor::to_xyz_d65(self : WideColor) -> (Double, Double, Double) {
-  match self.space {
+#inline
+fn wide_to_xyz_d65_v(w : WideColor) -> Vec3 {
+  match w.space {
     Srgb | ExtendedSrgb =>
-      lin_srgb_to_xyz_d65(
-        srgb_to_linear_ext(self.c0),
-        srgb_to_linear_ext(self.c1),
-        srgb_to_linear_ext(self.c2),
+      lin_srgb_to_xyz_d65_v(
+        srgb_to_linear_ext(w.c0),
+        srgb_to_linear_ext(w.c1),
+        srgb_to_linear_ext(w.c2),
       )
-    LinearSrgb => lin_srgb_to_xyz_d65(self.c0, self.c1, self.c2)
+    LinearSrgb => lin_srgb_to_xyz_d65_v(w.c0, w.c1, w.c2)
     DisplayP3 =>
-      lin_p3_to_xyz_d65(
-        srgb_to_linear_ext(self.c0),
-        srgb_to_linear_ext(self.c1),
-        srgb_to_linear_ext(self.c2),
+      lin_p3_to_xyz_d65_v(
+        srgb_to_linear_ext(w.c0),
+        srgb_to_linear_ext(w.c1),
+        srgb_to_linear_ext(w.c2),
       )
-    LinearDisplayP3 => lin_p3_to_xyz_d65(self.c0, self.c1, self.c2)
+    LinearDisplayP3 => lin_p3_to_xyz_d65_v(w.c0, w.c1, w.c2)
     A98Rgb =>
-      lin_a98_to_xyz_d65(
-        a98_to_linear(self.c0),
-        a98_to_linear(self.c1),
-        a98_to_linear(self.c2),
+      lin_a98_to_xyz_d65_v(
+        a98_to_linear(w.c0),
+        a98_to_linear(w.c1),
+        a98_to_linear(w.c2),
       )
     ProPhotoRgb => {
-      let (x50, y50, z50) = lin_prophoto_to_xyz_d50(
-        prophoto_to_linear(self.c0),
-        prophoto_to_linear(self.c1),
-        prophoto_to_linear(self.c2),
+      let d50 = lin_prophoto_to_xyz_d50_v(
+        prophoto_to_linear(w.c0),
+        prophoto_to_linear(w.c1),
+        prophoto_to_linear(w.c2),
       )
-      xyz_d50_to_d65(x50, y50, z50)
+      xyz_d50_to_d65_v(d50.x, d50.y, d50.z)
     }
     Rec2020 =>
-      lin_rec2020_to_xyz_d65(
-        rec2020_to_linear(self.c0),
-        rec2020_to_linear(self.c1),
-        rec2020_to_linear(self.c2),
+      lin_rec2020_to_xyz_d65_v(
+        rec2020_to_linear(w.c0),
+        rec2020_to_linear(w.c1),
+        rec2020_to_linear(w.c2),
       )
-    XyzD65 => (self.c0, self.c1, self.c2)
-    XyzD50 => xyz_d50_to_d65(self.c0, self.c1, self.c2)
+    XyzD65 => { x: w.c0, y: w.c1, z: w.c2, }
+    XyzD50 => xyz_d50_to_d65_v(w.c0, w.c1, w.c2)
   }
+}
+
+///|
+/// Convert any `WideColor` into CIE XYZ-D65 `(x, y, z)` (Y in `[0, 1]` for SDR).
+#inline
+pub fn WideColor::to_xyz_d65(self : WideColor) -> (Double, Double, Double) {
+  let v = wide_to_xyz_d65_v(self)
+  (v.x, v.y, v.z)
 }
 
 ///|
@@ -452,35 +455,58 @@ pub fn WideColor::to_space(self : WideColor, target : ColorSpace) -> WideColor {
   if self.space == target {
     return self
   }
-  let (x, y, z) = self.to_xyz_d65()
-  let (c0, c1, c2) = match target {
+  let xyz = wide_to_xyz_d65_v(self)
+  let x = xyz.x
+  let y = xyz.y
+  let z = xyz.z
+  let out : Vec3 = match target {
     Srgb | ExtendedSrgb => {
-      let (r, g, b) = xyz_d65_to_lin_srgb(x, y, z)
-      (linear_to_srgb_ext(r), linear_to_srgb_ext(g), linear_to_srgb_ext(b))
+      let lin = xyz_d65_to_lin_srgb_v(x, y, z)
+      {
+        x: linear_to_srgb_ext(lin.x),
+        y: linear_to_srgb_ext(lin.y),
+        z: linear_to_srgb_ext(lin.z),
+      }
     }
-    LinearSrgb => xyz_d65_to_lin_srgb(x, y, z)
+    LinearSrgb => xyz_d65_to_lin_srgb_v(x, y, z)
     DisplayP3 => {
-      let (r, g, b) = xyz_d65_to_lin_p3(x, y, z)
-      (linear_to_srgb_ext(r), linear_to_srgb_ext(g), linear_to_srgb_ext(b))
+      let lin = xyz_d65_to_lin_p3_v(x, y, z)
+      {
+        x: linear_to_srgb_ext(lin.x),
+        y: linear_to_srgb_ext(lin.y),
+        z: linear_to_srgb_ext(lin.z),
+      }
     }
-    LinearDisplayP3 => xyz_d65_to_lin_p3(x, y, z)
+    LinearDisplayP3 => xyz_d65_to_lin_p3_v(x, y, z)
     A98Rgb => {
-      let (r, g, b) = xyz_d65_to_lin_a98(x, y, z)
-      (linear_to_a98(r), linear_to_a98(g), linear_to_a98(b))
+      let lin = xyz_d65_to_lin_a98_v(x, y, z)
+      {
+        x: linear_to_a98(lin.x),
+        y: linear_to_a98(lin.y),
+        z: linear_to_a98(lin.z),
+      }
     }
     ProPhotoRgb => {
-      let (x50, y50, z50) = xyz_d65_to_d50(x, y, z)
-      let (r, g, b) = xyz_d50_to_lin_prophoto(x50, y50, z50)
-      (linear_to_prophoto(r), linear_to_prophoto(g), linear_to_prophoto(b))
+      let d50 = xyz_d65_to_d50_v(x, y, z)
+      let lin = xyz_d50_to_lin_prophoto_v(d50.x, d50.y, d50.z)
+      {
+        x: linear_to_prophoto(lin.x),
+        y: linear_to_prophoto(lin.y),
+        z: linear_to_prophoto(lin.z),
+      }
     }
     Rec2020 => {
-      let (r, g, b) = xyz_d65_to_lin_rec2020(x, y, z)
-      (linear_to_rec2020(r), linear_to_rec2020(g), linear_to_rec2020(b))
+      let lin = xyz_d65_to_lin_rec2020_v(x, y, z)
+      {
+        x: linear_to_rec2020(lin.x),
+        y: linear_to_rec2020(lin.y),
+        z: linear_to_rec2020(lin.z),
+      }
     }
-    XyzD65 => (x, y, z)
-    XyzD50 => xyz_d65_to_d50(x, y, z)
+    XyzD65 => xyz
+    XyzD50 => xyz_d65_to_d50_v(x, y, z)
   }
-  { space: target, c0, c1, c2, alpha: self.alpha, }
+  { space: target, c0: out.x, c1: out.y, c2: out.z, alpha: self.alpha, }
 }
 
 ///|
@@ -515,7 +541,10 @@ pub fn WideColor::to_color_clipped(self : WideColor) -> Color {
 ///|
 /// Convert to OKLab via XYZ-D65 (preserving wide-gamut coordinates!).
 pub fn WideColor::to_oklab(self : WideColor) -> Oklab {
-  let (x, y, z) = self.to_xyz_d65()
+  let xyz = wide_to_xyz_d65_v(self)
+  let x = xyz.x
+  let y = xyz.y
+  let z = xyz.z
   let l_ = @math.cbrt(
     0.8190224379967030 * x + 0.3619062600528904 * y - 0.1288737815209879 * z,
   )
@@ -729,8 +758,14 @@ pub fn lab_to_rgba(lab : Lab) -> Rgba {
   let x50 = xr * 0.96422
   let y50 = yr * 1.0
   let z50 = zr * 0.82521
-  let (x65, y65, z65) = xyz_d50_to_d65(x50, y50, z50)
-  WideColor::new(XyzD65, x65, y65, z65, alpha=lab.alpha).to_rgba_clipped()
+  let d65 = xyz_d50_to_d65_v(x50, y50, z50)
+  let lin = xyz_d65_to_lin_srgb_v(d65.x, d65.y, d65.z)
+  Rgba::new(
+    linear_to_srgb_ext(lin.x),
+    linear_to_srgb_ext(lin.y),
+    linear_to_srgb_ext(lin.z),
+    a=clamp01(lab.alpha),
+  )
 }
 
 ///|

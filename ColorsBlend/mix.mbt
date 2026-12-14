@@ -184,6 +184,7 @@ pub fn mix(
 
 ///|
 /// A single stop on a `Gradient` (`position` in `[0.0, 1.0]`).
+#valtype
 #derive(Eq, Debug)
 pub(all) struct GradientStop {
   position : Double
@@ -192,6 +193,8 @@ pub(all) struct GradientStop {
 
 ///|
 /// Multi-stop color gradient with configurable interpolation space & hue path.
+/// Acyclic: holds only a flat value array of `GradientStop` and scalar enums.
+#unsafe_cycle_free
 pub struct Gradient {
   stops : Array[GradientStop]
   space : MixSpace
@@ -217,7 +220,7 @@ pub fn Gradient::even(
   hue~ : HueInterpolation = Shorter,
 ) -> Gradient {
   let n = colors.length()
-  let stops : Array[GradientStop] = []
+  let stops : Array[GradientStop] = Array(capacity=n)
   if n == 1 {
     stops.push({ position: 0.0, color: colors[0], })
   } else if n > 1 {
@@ -257,10 +260,10 @@ pub fn Gradient::sample(self : Gradient, t : Double) -> @Colors.Rgba {
 ///|
 /// Sample `count` evenly spaced colors across `[0.0, 1.0]`.
 pub fn Gradient::steps(self : Gradient, count : Int32) -> Array[@Colors.Rgba] {
-  let out : Array[@Colors.Rgba] = []
   if count <= 0 {
-    return out
+    return []
   }
+  let out : Array[@Colors.Rgba] = Array(capacity=count)
   if count == 1 {
     out.push(self.sample(0.5))
     return out

@@ -13,6 +13,7 @@ pub(all) struct Color {
 
 ///|
 /// Pack RGBA channels (`0..255`, clamped) into `0xRRGGBBAA` `UInt32`.
+#inline
 pub fn rgba_u32(r : Int32, g : Int32, b : Int32, a~ : Int32 = 255) -> UInt32 {
   let rc = r.clamp(min=0, max=255).reinterpret_as_uint()
   let gc = g.clamp(min=0, max=255).reinterpret_as_uint()
@@ -23,6 +24,7 @@ pub fn rgba_u32(r : Int32, g : Int32, b : Int32, a~ : Int32 = 255) -> UInt32 {
 
 ///|
 /// Convert `0xRRGGBB` RGB + alpha (`0..255`) to `0xRRGGBBAA`.
+#inline
 pub fn rgb_u32(rgb : UInt32, a~ : Int32 = 255) -> UInt32 {
   let ac = a.clamp(min=0, max=255).reinterpret_as_uint()
   ((rgb & 0xFFFFFFU) << 8) | ac
@@ -77,13 +79,6 @@ fn write_hex_byte(buf : StringBuilder, n : UInt32, upper : Bool) -> Unit {
 }
 
 ///|
-fn u32_hex_byte_lower(n : UInt32) -> String {
-  let buf = StringBuilder(capacity=2)
-  write_hex_byte(buf, n, false)
-  buf.to_string()
-}
-
-///|
 /// 256-entry precomputed uppercase hex byte strings `"00".."FF"` (eliminates StringBuilder + 7× write_char).
 let hex_pair_upper_lut : FixedArray[String] = FixedArray::makei(256, fn(i) {
   let buf = StringBuilder(capacity=2)
@@ -106,19 +101,21 @@ pub fn rgba_u32_to_hex(rgba : UInt32) -> String {
   let g = ((rgba >> 16) & 0xFFU).reinterpret_as_int()
   let b = ((rgba >> 8) & 0xFFU).reinterpret_as_int()
   let a = (rgba & 0xFFU).reinterpret_as_int()
-  if a == 255 {
-    "#" + hex_pair_lower_lut[r] + hex_pair_lower_lut[g] + hex_pair_lower_lut[b]
-  } else {
-    "#" +
-    hex_pair_lower_lut[r] +
-    hex_pair_lower_lut[g] +
-    hex_pair_lower_lut[b] +
-    hex_pair_lower_lut[a]
+  let buf = StringBuilder(capacity=9)
+  buf.write_char('#')
+  // SAFETY: r, g, b, a are masked to 0..255 < hex_pair_lower_lut.length() (256)
+  buf.write_string(hex_pair_lower_lut.unsafe_get(r))
+  buf.write_string(hex_pair_lower_lut.unsafe_get(g))
+  buf.write_string(hex_pair_lower_lut.unsafe_get(b))
+  if a != 255 {
+    buf.write_string(hex_pair_lower_lut.unsafe_get(a))
   }
+  buf.to_string()
 }
 
 ///|
 /// Wrap a packed `0xRRGGBBAA` `UInt32`.
+#inline
 pub fn Color::from_packed(packed : UInt32) -> Color {
   { packed, }
 }
@@ -186,31 +183,37 @@ pub fn Color::white() -> Color {
 }
 
 ///|
+#inline
 pub fn Color::is_transparent(self : Color) -> Bool {
   (self.packed & 0xFFU) == 0U
 }
 
 ///|
+#inline
 pub fn Color::is_opaque(self : Color) -> Bool {
   (self.packed & 0xFFU) == 0xFFU
 }
 
 ///|
+#inline
 pub fn Color::r(self : Color) -> Int32 {
   ((self.packed >> 24) & 0xFFU).reinterpret_as_int()
 }
 
 ///|
+#inline
 pub fn Color::g(self : Color) -> Int32 {
   ((self.packed >> 16) & 0xFFU).reinterpret_as_int()
 }
 
 ///|
+#inline
 pub fn Color::b(self : Color) -> Int32 {
   ((self.packed >> 8) & 0xFFU).reinterpret_as_int()
 }
 
 ///|
+#inline
 pub fn Color::a(self : Color) -> Int32 {
   (self.packed & 0xFFU).reinterpret_as_int()
 }
@@ -241,15 +244,16 @@ pub fn Color::to_hex(self : Color) -> String {
   let g = ((self.packed >> 16) & 0xFFU).reinterpret_as_int()
   let b = ((self.packed >> 8) & 0xFFU).reinterpret_as_int()
   let a = (self.packed & 0xFFU).reinterpret_as_int()
-  if a == 255 {
-    "#" + hex_pair_upper_lut[r] + hex_pair_upper_lut[g] + hex_pair_upper_lut[b]
-  } else {
-    "#" +
-    hex_pair_upper_lut[r] +
-    hex_pair_upper_lut[g] +
-    hex_pair_upper_lut[b] +
-    hex_pair_upper_lut[a]
+  let buf = StringBuilder(capacity=9)
+  buf.write_char('#')
+  // SAFETY: r, g, b, a are masked to 0..255 < hex_pair_upper_lut.length() (256)
+  buf.write_string(hex_pair_upper_lut.unsafe_get(r))
+  buf.write_string(hex_pair_upper_lut.unsafe_get(g))
+  buf.write_string(hex_pair_upper_lut.unsafe_get(b))
+  if a != 255 {
+    buf.write_string(hex_pair_upper_lut.unsafe_get(a))
   }
+  buf.to_string()
 }
 
 ///|

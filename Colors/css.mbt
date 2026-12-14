@@ -4,6 +4,7 @@
 /// `lch(...)`, `hwb(...)`, `color-mix(...)`, and all 148 standard CSS named colors.
 
 ///|
+#inline
 fn hex_nibble_i(code : Int32) -> Int32 {
   if code >= 48 && code <= 57 {
     code - 48
@@ -17,12 +18,21 @@ fn hex_nibble_i(code : Int32) -> Int32 {
 }
 
 ///|
+#inline(never)
+fn parse_num_slow_v(t : StringView) -> Double {
+  @string.parse_double(t) catch {
+    _ => 0.0 / 0.0
+  }
+}
+
+///|
 /// Fast zero-alloc parser for common CSS decimal numbers (`[+-]?[0-9]+(.[0-9]+)?`, <=15 digits),
-/// falling back to `@string.parse_double` for scientific notation or long mantissas.
-fn parse_double_trimmed_v(t : StringView) -> Double? {
+/// returning `NaN` on invalid input (safe sentinel because valid CSS numbers never produce `NaN`).
+#inline
+fn parse_num_v(t : StringView) -> Double {
   let len = t.length()
   if len == 0 {
-    return None
+    return 0.0 / 0.0
   }
   let mut i = 0
   let mut neg = false
@@ -34,20 +44,18 @@ fn parse_double_trimmed_v(t : StringView) -> Double? {
     i = 1
   }
   if i >= len {
-    return None
+    return 0.0 / 0.0
   }
   let mut mantissa = 0.0
   let mut digits = 0
   let mut frac_digits = 0
   let mut seen_dot = false
-  let mut fallback = false
   while i < len {
     let ch = t[i]
     if ch >= 48 && ch <= 57 {
       digits = digits + 1
       if digits > 15 {
-        fallback = true
-        break
+        return parse_num_slow_v(t)
       }
       mantissa = mantissa * 10.0 + (ch - 48).to_int().to_double()
       if seen_dot {
@@ -56,18 +64,14 @@ fn parse_double_trimmed_v(t : StringView) -> Double? {
     } else if ch == 46 && !seen_dot {
       seen_dot = true
     } else if ch == 101 || ch == 69 {
-      fallback = true
-      break
+      return parse_num_slow_v(t)
     } else {
-      return None
+      return 0.0 / 0.0
     }
     i = i + 1
   }
-  if fallback {
-    return Some(@string.parse_double(t)) catch { _ => None }
-  }
   if digits == 0 {
-    return None
+    return 0.0 / 0.0
   }
   let scale = match frac_digits {
     0 => 1.0
@@ -80,7 +84,27 @@ fn parse_double_trimmed_v(t : StringView) -> Double? {
     _ => @math.pow(10.0, frac_digits.to_double())
   }
   let val = mantissa / scale
-  Some(if neg { -val } else { val })
+  if neg {
+    -val
+  } else {
+    val
+  }
+}
+
+///|
+fn parse_double_trimmed_v(t : StringView) -> Double? {
+  let v = parse_num_v(t)
+  if v.is_nan() {
+    None
+  } else {
+    Some(v)
+  }
+}
+
+///|
+#inline
+fn parse_num_opt_v(s : StringView) -> Double {
+  parse_num_v(s.trim())
 }
 
 ///|
@@ -94,6 +118,7 @@ fn parse_double_opt_c(s : String) -> Double? {
 }
 
 ///|
+#inline
 fn is_color_sep(code : UInt16) -> Bool {
   code == 44 || code == 47 || code == 32 || code == 9
 }
@@ -162,13 +187,19 @@ fn scan_color_args_3_or_4(
 fn parse_alpha_channel_v(tok : StringView) -> Int32? {
   let len = tok.length()
   if len > 0 && tok[len - 1] == 37 {
-    parse_double_trimmed_v(tok[0:len - 1]).map(fn(v) {
-      (clamp_d(v, 0.0, 100.0) / 100.0 * 255.0 + 0.5).to_int()
-    })
+    let v = parse_num_v(tok[0:len - 1])
+    if v.is_nan() {
+      None
+    } else {
+      Some((clamp_d(v, 0.0, 100.0) / 100.0 * 255.0 + 0.5).to_int())
+    }
   } else {
-    parse_double_trimmed_v(tok).map(fn(v) {
-      (clamp01(v) * 255.0 + 0.5).to_int()
-    })
+    let v = parse_num_v(tok)
+    if v.is_nan() {
+      None
+    } else {
+      Some((clamp01(v) * 255.0 + 0.5).to_int())
+    }
   }
 }
 
@@ -176,13 +207,19 @@ fn parse_alpha_channel_v(tok : StringView) -> Int32? {
 fn parse_rgb_channel_v(tok : StringView) -> Int32? {
   let len = tok.length()
   if len > 0 && tok[len - 1] == 37 {
-    parse_double_trimmed_v(tok[0:len - 1]).map(fn(v) {
-      (clamp_d(v, 0.0, 100.0) / 100.0 * 255.0 + 0.5).to_int()
-    })
+    let v = parse_num_v(tok[0:len - 1])
+    if v.is_nan() {
+      None
+    } else {
+      Some((clamp_d(v, 0.0, 100.0) / 100.0 * 255.0 + 0.5).to_int())
+    }
   } else {
-    parse_double_trimmed_v(tok).map(fn(v) {
-      (clamp_d(v, 0.0, 255.0) + 0.5).to_int()
-    })
+    let v = parse_num_v(tok)
+    if v.is_nan() {
+      None
+    } else {
+      Some((clamp_d(v, 0.0, 255.0) + 0.5).to_int())
+    }
   }
 }
 
@@ -321,103 +358,115 @@ fn parse_hsl_fn(lower : StringView) -> UInt32? {
     Some(x) => x
     None => a2
   }
-  match
+  let h_deg = parse_num_opt_v(h_str)
+  let s_pct = parse_num_opt_v(s_str)
+  let l_pct = parse_num_opt_v(l_str)
+  if h_deg.is_nan() || s_pct.is_nan() || l_pct.is_nan() {
+    return None
+  }
+  let mut h = h_deg % 360.0 / 360.0
+  if h < 0.0 {
+    h = h + 1.0
+  }
+  let s = (s_pct / 100.0).clamp(min=0.0, max=1.0)
+  let l = (l_pct / 100.0).clamp(min=0.0, max=1.0)
+  let (rf, gf, bf) = if s == 0.0 {
+    (l, l, l)
+  } else {
+    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s }
+    let p = 2.0 * l - q
     (
-      parse_double_opt_v(h_str),
-      parse_double_opt_v(s_str),
-      parse_double_opt_v(l_str),
-    ) {
-    (Some(h_deg), Some(s_pct), Some(l_pct)) => {
-      let mut h = h_deg % 360.0 / 360.0
-      if h < 0.0 {
-        h = h + 1.0
+      hue_to_rgb(p, q, h + 1.0 / 3.0),
+      hue_to_rgb(p, q, h),
+      hue_to_rgb(p, q, h - 1.0 / 3.0),
+    )
+  }
+  let r = (rf * 255.0).round().to_int().clamp(min=0, max=255)
+  let g = (gf * 255.0).round().to_int().clamp(min=0, max=255)
+  let b = (bf * 255.0).round().to_int().clamp(min=0, max=255)
+  match a3 {
+    Some(p3) =>
+      match parse_alpha_channel_v(p3.trim()) {
+        Some(a) => Some(rgba_u32(r, g, b, a~))
+        None => None
       }
-      let s = (s_pct / 100.0).clamp(min=0.0, max=1.0)
-      let l = (l_pct / 100.0).clamp(min=0.0, max=1.0)
-      let (rf, gf, bf) = if s == 0.0 {
-        (l, l, l)
-      } else {
-        let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s }
-        let p = 2.0 * l - q
-        (
-          hue_to_rgb(p, q, h + 1.0 / 3.0),
-          hue_to_rgb(p, q, h),
-          hue_to_rgb(p, q, h - 1.0 / 3.0),
-        )
-      }
-      let r = (rf * 255.0).round().to_int().clamp(min=0, max=255)
-      let g = (gf * 255.0).round().to_int().clamp(min=0, max=255)
-      let b = (bf * 255.0).round().to_int().clamp(min=0, max=255)
-      match a3 {
-        Some(p3) =>
-          match parse_alpha_channel_v(p3.trim()) {
-            Some(a) => Some(rgba_u32(r, g, b, a~))
-            None => None
-          }
-        None => Some(rgba_u32(r, g, b))
-      }
-    }
-    _ => None
+    None => Some(rgba_u32(r, g, b))
   }
 }
 
 ///|
-fn parse_angle_rad_v(t : StringView) -> Double? {
+#inline
+fn parse_angle_rad_n(t : StringView) -> Double {
   let len = t.length()
   if len == 0 {
-    return None
+    return 0.0 / 0.0
   }
   let last = t[len - 1]
   if last >= 48 && last <= 57 {
-    return parse_double_trimmed_v(t).map(fn(d) { d * 0.017453292519943295 })
+    return parse_num_v(t) * 0.017453292519943295
   }
   if t == "none" {
-    return Some(0.0)
+    return 0.0
   }
   if last == 103 && len > 3 && t[len - 2] == 101 && t[len - 3] == 100 {
-    return parse_double_trimmed_v(t[0:len - 3]).map(fn(d) {
-      d * 0.017453292519943295
-    })
+    return parse_num_v(t[0:len - 3]) * 0.017453292519943295
   }
   if last == 100 && len > 3 && t[len - 2] == 97 && t[len - 3] == 114 {
     if len > 4 && t[len - 4] == 103 {
-      return parse_double_trimmed_v(t[0:len - 4]).map(fn(g) {
-        g * 0.015707963267948967
-      })
+      return parse_num_v(t[0:len - 4]) * 0.015707963267948967
     }
-    return parse_double_trimmed_v(t[0:len - 3])
+    return parse_num_v(t[0:len - 3])
   }
   if last == 110 &&
     len > 4 &&
     t[len - 2] == 114 &&
     t[len - 3] == 117 &&
     t[len - 4] == 116 {
-    return parse_double_trimmed_v(t[0:len - 4]).map(fn(v) {
-      v * 6.283185307179586
-    })
+    return parse_num_v(t[0:len - 4]) * 6.283185307179586
   }
-  parse_double_trimmed_v(t).map(fn(d) { d * 0.017453292519943295 })
+  parse_num_v(t) * 0.017453292519943295
 }
 
 ///|
-fn parse_unit_or_pct_v(t : StringView, pct_scale : Double) -> Double? {
+#warnings("-unused_value")
+fn parse_angle_rad_v(t : StringView) -> Double? {
+  let v = parse_angle_rad_n(t)
+  if v.is_nan() {
+    None
+  } else {
+    Some(v)
+  }
+}
+
+///|
+#inline
+fn parse_unit_or_pct_n(t : StringView, pct_scale : Double) -> Double {
   let len = t.length()
   if len == 0 {
-    return None
+    return 0.0 / 0.0
   }
   let last = t[len - 1]
   if last == 37 {
-    return parse_double_trimmed_v(t[0:len - 1]).map(fn(v) {
-      v * 0.01 * pct_scale
-    })
+    return parse_num_v(t[0:len - 1]) * 0.01 * pct_scale
   }
   if last >= 48 && last <= 57 {
-    return parse_double_trimmed_v(t)
+    return parse_num_v(t)
   }
   if t == "none" {
-    return Some(0.0)
+    return 0.0
   }
-  parse_double_trimmed_v(t)
+  parse_num_v(t)
+}
+
+///|
+#warnings("-unused_value")
+fn parse_unit_or_pct_v(t : StringView, pct_scale : Double) -> Double? {
+  let v = parse_unit_or_pct_n(t, pct_scale)
+  if v.is_nan() {
+    None
+  } else {
+    Some(v)
+  }
 }
 
 ///|
@@ -462,9 +511,9 @@ fn parse_oklch_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
   while i < end && !is_color_sep(s[i]) {
     i = i + 1
   }
-  let l = match parse_unit_or_pct_v(s[s0:i], 1.0) {
-    Some(v) => v
-    None => return None
+  let l = parse_unit_or_pct_n(s[s0:i], 1.0)
+  if l.is_nan() {
+    return None
   }
   while i < end && is_color_sep(s[i]) {
     i = i + 1
@@ -476,9 +525,9 @@ fn parse_oklch_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
   while i < end && !is_color_sep(s[i]) {
     i = i + 1
   }
-  let c = match parse_unit_or_pct_v(s[s1:i], 0.4) {
-    Some(v) => v
-    None => return None
+  let c = parse_unit_or_pct_n(s[s1:i], 0.4)
+  if c.is_nan() {
+    return None
   }
   while i < end && is_color_sep(s[i]) {
     i = i + 1
@@ -490,9 +539,9 @@ fn parse_oklch_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
   while i < end && !is_color_sep(s[i]) {
     i = i + 1
   }
-  let h_rad = match parse_angle_rad_v(s[s2:i]) {
-    Some(v) => v
-    None => return None
+  let h_rad = parse_angle_rad_n(s[s2:i])
+  if h_rad.is_nan() {
+    return None
   }
   while i < end && is_color_sep(s[i]) {
     i = i + 1
@@ -533,9 +582,9 @@ fn parse_oklab_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
   while i < end && !is_color_sep(s[i]) {
     i = i + 1
   }
-  let l = match parse_unit_or_pct_v(s[s0:i], 1.0) {
-    Some(v) => v
-    None => return None
+  let l = parse_unit_or_pct_n(s[s0:i], 1.0)
+  if l.is_nan() {
+    return None
   }
   while i < end && is_color_sep(s[i]) {
     i = i + 1
@@ -547,9 +596,9 @@ fn parse_oklab_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
   while i < end && !is_color_sep(s[i]) {
     i = i + 1
   }
-  let a = match parse_unit_or_pct_v(s[s1:i], 0.4) {
-    Some(v) => v
-    None => return None
+  let a = parse_unit_or_pct_n(s[s1:i], 0.4)
+  if a.is_nan() {
+    return None
   }
   while i < end && is_color_sep(s[i]) {
     i = i + 1
@@ -561,9 +610,9 @@ fn parse_oklab_fn_span(s : StringView, start : Int32, end : Int32) -> UInt32? {
   while i < end && !is_color_sep(s[i]) {
     i = i + 1
   }
-  let b = match parse_unit_or_pct_v(s[s2:i], 0.4) {
-    Some(v) => v
-    None => return None
+  let b = parse_unit_or_pct_n(s[s2:i], 0.4)
+  if b.is_nan() {
+    return None
   }
   while i < end && is_color_sep(s[i]) {
     i = i + 1
@@ -630,13 +679,75 @@ fn cielab_to_wide(
   let x50 = xr * 0.96422
   let y50 = yr * 1.0
   let z50 = zr * 0.82521
-  let (x65, y65, z65) = xyz_d50_to_d65(x50, y50, z50)
-  WideColor::new(XyzD65, x65, y65, z65, alpha~).to_space(ExtendedSrgb)
+  let d65 = xyz_d50_to_d65_v(x50, y50, z50)
+  WideColor::new(XyzD65, d65.x, d65.y, d65.z, alpha~).to_space(ExtendedSrgb)
+}
+
+///|
+fn lin_to_u8(lin : Double) -> Int32 {
+  if lin.is_nan() {
+    return -1
+  }
+  if lin <= 0.0 {
+    return 0
+  }
+  if lin >= 1.0 {
+    return 255
+  }
+  let v = clamp01(linear_to_srgb_ext(lin)) * 255.0
+  let f = v - v.floor()
+  if (f - 0.5).abs() < 1.0e-6 {
+    return -1
+  }
+  v.round().to_int()
+}
+
+///|
+fn cielab_to_u32_slow(
+  l : Double,
+  a : Double,
+  b : Double,
+  alpha : Int32,
+) -> UInt32 {
+  cielab_to_wide(l, a, b, alpha.to_double() / 255.0).to_color_clipped().packed
 }
 
 ///|
 fn cielab_to_u32(l : Double, a : Double, b : Double, alpha : Int32) -> UInt32 {
-  cielab_to_wide(l, a, b, alpha.to_double() / 255.0).to_color_clipped().packed
+  let fy = (l + 16.0) / 116.0
+  let fx = a / 500.0 + fy
+  let fz = fy - b / 200.0
+  let eps = 216.0 / 24389.0
+  let kappa = 24389.0 / 27.0
+  let xr = if fx * fx * fx > eps {
+    fx * fx * fx
+  } else {
+    (116.0 * fx - 16.0) / kappa
+  }
+  let yr = if l > kappa * eps {
+    let t = (l + 16.0) / 116.0
+    t * t * t
+  } else {
+    l / kappa
+  }
+  let zr = if fz * fz * fz > eps {
+    fz * fz * fz
+  } else {
+    (116.0 * fz - 16.0) / kappa
+  }
+  let x50 = xr * 0.96422
+  let y50 = yr * 1.0
+  let z50 = zr * 0.82521
+  let d65 = xyz_d50_to_d65_v(x50, y50, z50)
+  let lin = xyz_d65_to_lin_srgb_v(d65.x, d65.y, d65.z)
+  let r = lin_to_u8(lin.x)
+  let g = lin_to_u8(lin.y)
+  let bl = lin_to_u8(lin.z)
+  if r < 0 || g < 0 || bl < 0 {
+    return cielab_to_u32_slow(l, a, b, alpha)
+  }
+  let a_byte = (clamp01(alpha.to_double() / 255.0) * 255.0).round().to_int()
+  rgba_u32(r, g, bl, a=a_byte)
 }
 
 ///|
@@ -645,17 +756,11 @@ fn parse_oklch_wide(s : StringView) -> WideColor? {
     Some(t) => t
     None => return None
   }
-  let l = match parse_unit_or_pct_v(p0, 1.0) {
-    Some(v) => v
-    None => return None
-  }
-  let c = match parse_unit_or_pct_v(p1, 0.4) {
-    Some(v) => v
-    None => return None
-  }
-  let h_rad = match parse_angle_rad_v(p2) {
-    Some(v) => v
-    None => return None
+  let l = parse_unit_or_pct_n(p0, 1.0)
+  let c = parse_unit_or_pct_n(p1, 0.4)
+  let h_rad = parse_angle_rad_n(p2)
+  if l.is_nan() || c.is_nan() || h_rad.is_nan() {
+    return None
   }
   Some(
     WideColor::from_oklab(
@@ -676,17 +781,11 @@ fn parse_oklab_wide(s : StringView) -> WideColor? {
     Some(t) => t
     None => return None
   }
-  let l = match parse_unit_or_pct_v(p0, 1.0) {
-    Some(v) => v
-    None => return None
-  }
-  let a = match parse_unit_or_pct_v(p1, 0.4) {
-    Some(v) => v
-    None => return None
-  }
-  let b = match parse_unit_or_pct_v(p2, 0.4) {
-    Some(v) => v
-    None => return None
+  let l = parse_unit_or_pct_n(p0, 1.0)
+  let a = parse_unit_or_pct_n(p1, 0.4)
+  let b = parse_unit_or_pct_n(p2, 0.4)
+  if l.is_nan() || a.is_nan() || b.is_nan() {
+    return None
   }
   Some(
     WideColor::from_oklab(
@@ -702,17 +801,11 @@ fn parse_lab_wide(s : StringView) -> WideColor? {
     Some(t) => t
     None => return None
   }
-  let l = match parse_unit_or_pct_v(p0, 100.0) {
-    Some(v) => v
-    None => return None
-  }
-  let a = match parse_unit_or_pct_v(p1, 125.0) {
-    Some(v) => v
-    None => return None
-  }
-  let b = match parse_unit_or_pct_v(p2, 125.0) {
-    Some(v) => v
-    None => return None
+  let l = parse_unit_or_pct_n(p0, 100.0)
+  let a = parse_unit_or_pct_n(p1, 125.0)
+  let b = parse_unit_or_pct_n(p2, 125.0)
+  if l.is_nan() || a.is_nan() || b.is_nan() {
+    return None
   }
   Some(cielab_to_wide(l, a, b, alpha.to_double() / 255.0))
 }
@@ -723,17 +816,11 @@ fn parse_lch_wide(s : StringView) -> WideColor? {
     Some(t) => t
     None => return None
   }
-  let l = match parse_unit_or_pct_v(p0, 100.0) {
-    Some(v) => v
-    None => return None
-  }
-  let c = match parse_unit_or_pct_v(p1, 150.0) {
-    Some(v) => v
-    None => return None
-  }
-  let h_rad = match parse_angle_rad_v(p2) {
-    Some(v) => v
-    None => return None
+  let l = parse_unit_or_pct_n(p0, 100.0)
+  let c = parse_unit_or_pct_n(p1, 150.0)
+  let h_rad = parse_angle_rad_n(p2)
+  if l.is_nan() || c.is_nan() || h_rad.is_nan() {
+    return None
   }
   Some(
     cielab_to_wide(
@@ -751,17 +838,11 @@ fn parse_lab_fn(s : StringView) -> UInt32? {
     Some(t) => t
     None => return None
   }
-  let l = match parse_unit_or_pct_v(p0, 100.0) {
-    Some(v) => v
-    None => return None
-  }
-  let a = match parse_unit_or_pct_v(p1, 125.0) {
-    Some(v) => v
-    None => return None
-  }
-  let b = match parse_unit_or_pct_v(p2, 125.0) {
-    Some(v) => v
-    None => return None
+  let l = parse_unit_or_pct_n(p0, 100.0)
+  let a = parse_unit_or_pct_n(p1, 125.0)
+  let b = parse_unit_or_pct_n(p2, 125.0)
+  if l.is_nan() || a.is_nan() || b.is_nan() {
+    return None
   }
   Some(cielab_to_u32(l, a, b, alpha))
 }
@@ -772,17 +853,11 @@ fn parse_lch_fn(s : StringView) -> UInt32? {
     Some(t) => t
     None => return None
   }
-  let l = match parse_unit_or_pct_v(p0, 100.0) {
-    Some(v) => v
-    None => return None
-  }
-  let c = match parse_unit_or_pct_v(p1, 150.0) {
-    Some(v) => v
-    None => return None
-  }
-  let h_rad = match parse_angle_rad_v(p2) {
-    Some(v) => v
-    None => return None
+  let l = parse_unit_or_pct_n(p0, 100.0)
+  let c = parse_unit_or_pct_n(p1, 150.0)
+  let h_rad = parse_angle_rad_n(p2)
+  if l.is_nan() || c.is_nan() || h_rad.is_nan() {
+    return None
   }
   Some(cielab_to_u32(l, c * @math.cos(h_rad), c * @math.sin(h_rad), alpha))
 }
@@ -793,19 +868,18 @@ fn parse_hwb_fn(s : StringView) -> UInt32? {
     Some(t) => t
     None => return None
   }
-  let h_rad = match parse_angle_rad_v(p0) {
-    Some(v) => v
-    None => return None
+  let h_rad = parse_angle_rad_n(p0)
+  if h_rad.is_nan() {
+    return None
   }
   let h_deg = (h_rad * 180.0 / 3.141592653589793 % 360.0 + 360.0) % 360.0
-  let w = match parse_unit_or_pct_v(p1, 1.0) {
-    Some(v) => clamp01(v)
-    None => return None
+  let w_raw = parse_unit_or_pct_n(p1, 1.0)
+  let bl_raw = parse_unit_or_pct_n(p2, 1.0)
+  if w_raw.is_nan() || bl_raw.is_nan() {
+    return None
   }
-  let bl = match parse_unit_or_pct_v(p2, 1.0) {
-    Some(v) => clamp01(v)
-    None => return None
-  }
+  let w = clamp01(w_raw)
+  let bl = clamp01(bl_raw)
   if w + bl >= 1.0 {
     let gray = (w / (w + bl) * 255.0).round().to_int()
     return Some(rgba_u32(gray, gray, gray, a=alpha))
@@ -1346,8 +1420,20 @@ fn view_has_from_after_lparen(v : StringView, lparen : Int32) -> Bool {
 }
 
 ///|
+fn needs_lower(v : StringView) -> Bool {
+  for i in 0..<v.length() {
+    let c = v[i]
+    if (c >= 65 && c <= 90) || c >= 128 {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Split CSS color-function arguments on `, / space tab` (empty tokens
 /// skipped) into views of `inner`.
+#warnings("-unused_value")
 fn color_arg_tokens(inner : StringView) -> Array[StringView] {
   let out : Array[StringView] = []
   let len = inner.length()
@@ -1378,11 +1464,19 @@ fn parse_color_space_fn(s : StringView) -> WideColor? {
       }
     None => return None
   }
-  let parts = color_arg_tokens(inner)
-  if parts.length() != 4 && parts.length() != 5 {
+  let len = inner.length()
+  let mut i = 0
+  while i < len && is_color_sep(inner[i]) {
+    i = i + 1
+  }
+  if i >= len {
     return None
   }
-  let space : ColorSpace = match parts[0] {
+  let s0 = i
+  while i < len && !is_color_sep(inner[i]) {
+    i = i + 1
+  }
+  let space : ColorSpace = match inner[s0:i] {
     "srgb" => Srgb
     "srgb-linear" => LinearSrgb
     "display-p3" => DisplayP3
@@ -1394,25 +1488,69 @@ fn parse_color_space_fn(s : StringView) -> WideColor? {
     "xyz-d50" => XyzD50
     _ => return None
   }
-  let c0 = match parse_unit_or_pct_v(parts[1], 1.0) {
-    Some(v) => v
-    None => return None
+  while i < len && is_color_sep(inner[i]) {
+    i = i + 1
   }
-  let c1 = match parse_unit_or_pct_v(parts[2], 1.0) {
-    Some(v) => v
-    None => return None
+  if i >= len {
+    return None
   }
-  let c2 = match parse_unit_or_pct_v(parts[3], 1.0) {
-    Some(v) => v
-    None => return None
+  let s1 = i
+  while i < len && !is_color_sep(inner[i]) {
+    i = i + 1
   }
-  let alpha = if parts.length() == 5 {
-    match parse_alpha_channel_v(parts[4].trim()) {
+  let c0 = parse_unit_or_pct_n(inner[s1:i], 1.0)
+  if c0.is_nan() {
+    return None
+  }
+  while i < len && is_color_sep(inner[i]) {
+    i = i + 1
+  }
+  if i >= len {
+    return None
+  }
+  let s2 = i
+  while i < len && !is_color_sep(inner[i]) {
+    i = i + 1
+  }
+  let c1 = parse_unit_or_pct_n(inner[s2:i], 1.0)
+  if c1.is_nan() {
+    return None
+  }
+  while i < len && is_color_sep(inner[i]) {
+    i = i + 1
+  }
+  if i >= len {
+    return None
+  }
+  let s3 = i
+  while i < len && !is_color_sep(inner[i]) {
+    i = i + 1
+  }
+  let c2 = parse_unit_or_pct_n(inner[s3:i], 1.0)
+  if c2.is_nan() {
+    return None
+  }
+  while i < len && is_color_sep(inner[i]) {
+    i = i + 1
+  }
+  let alpha = if i >= len {
+    1.0
+  } else {
+    let s4 = i
+    while i < len && !is_color_sep(inner[i]) {
+      i = i + 1
+    }
+    let a = match parse_alpha_channel_v(inner[s4:i]) {
       Some(v) => v.to_double() / 255.0
       None => return None
     }
-  } else {
-    1.0
+    while i < len && is_color_sep(inner[i]) {
+      i = i + 1
+    }
+    if i < len {
+      return None
+    }
+    a
   }
   Some(WideColor::new(space, c0, c1, c2, alpha~))
 }
@@ -1422,34 +1560,38 @@ fn parse_color_space_fn(s : StringView) -> WideColor? {
 /// for `color(...)`, `oklch(...)`, `oklab(...)`, `lab(...)`, `lch(...)`, `color-mix(...)`,
 /// and CSS Color 5 Relative Color Syntax (`from <color>`).
 pub fn WideColor::parse(s : StringView) -> WideColor? {
-  let t = s.to_owned().trim().to_owned()
-  if t.length() == 0 {
+  let tv = s.trim()
+  if tv.length() == 0 {
     return None
   }
-  let lower = t.to_lower()
-  if lower.contains("(from ") || lower.contains("(from\t") {
-    match parse_relative_color(lower) {
+  let lv : StringView = if needs_lower(tv) {
+    tv.to_owned().to_lower()
+  } else {
+    tv
+  }
+  if lv.contains("(from ") || lv.contains("(from\t") {
+    match parse_relative_color(lv.to_owned()) {
       Some(w) => return Some(w)
       None => ()
     }
   }
-  if lower.has_prefix("color(") {
-    return parse_color_space_fn(lower)
+  if lv.has_prefix("color(") {
+    return parse_color_space_fn(lv)
   }
-  if lower.has_prefix("oklch(") {
-    return parse_oklch_wide(lower)
+  if lv.has_prefix("oklch(") {
+    return parse_oklch_wide(lv)
   }
-  if lower.has_prefix("oklab(") {
-    return parse_oklab_wide(lower)
+  if lv.has_prefix("oklab(") {
+    return parse_oklab_wide(lv)
   }
-  if lower.has_prefix("lab(") {
-    return parse_lab_wide(lower)
+  if lv.has_prefix("lab(") {
+    return parse_lab_wide(lv)
   }
-  if lower.has_prefix("lch(") {
-    return parse_lch_wide(lower)
+  if lv.has_prefix("lch(") {
+    return parse_lch_wide(lv)
   }
-  if lower.has_prefix("color-mix(") {
-    return parse_color_mix_wide(lower)
+  if lv.has_prefix("color-mix(") {
+    return parse_color_mix_wide(lv.to_owned())
   }
   parse_css_color(s).map(fn(u) { WideColor::from_color(Color::from_packed(u)) })
 }

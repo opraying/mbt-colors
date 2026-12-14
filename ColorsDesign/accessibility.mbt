@@ -150,11 +150,11 @@ pub fn ensure_contrast(
   bg : @Colors.Rgba,
   min_ratio~ : Double = 4.5,
 ) -> @Colors.Rgba {
-  if wcag_contrast(fg, bg) >= min_ratio {
+  let bg_lum = relative_luminance(bg)
+  if wcag_contrast_lum(fg, bg, bg_lum) >= min_ratio {
     return fg
   }
   let ok = fg.to_oklch()
-  let bg_lum = relative_luminance(bg)
   // Search toward dark (L=0) on light bg, or toward light (L=100) on dark bg.
   let go_darker = bg_lum > 0.179
   let mut lo = if go_darker { 0.0 } else { ok.l }
@@ -164,13 +164,12 @@ pub fn ensure_contrast(
   } else {
     @Colors.Rgba::white().with_alpha(fg.a)
   }
-  let bg_l = relative_luminance(bg)
   for _ in 0..<20 {
     let mid = (lo + hi) * 0.5
     let cand = @ColorsBlend.to_srgb_gamut(
       @Colors.WideColor::from_oklch({ ..ok, l: mid, }),
     )
-    if wcag_contrast_lum(cand, bg, bg_l) >= min_ratio {
+    if wcag_contrast_lum(cand, bg, bg_lum) >= min_ratio {
       best = cand
       if go_darker {
         lo = mid
