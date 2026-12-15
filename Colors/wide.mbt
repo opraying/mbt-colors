@@ -93,10 +93,43 @@ fn sign_d(x : Double) -> Double {
 }
 
 ///|
+/// 4097-entry smooth LUT for `srgb_to_linear_ext` on `[0, 1]` (max error < 3e-8).
+let srgb_to_linear_lut_4097 : FixedArray[Double] = FixedArray::makei(4097, fn(
+  i,
+) {
+  let x = i.to_double() / 4096.0
+  @math.pow((x + 0.055) / 1.055, 2.4)
+})
+
+///|
+/// 4097-entry sqrt-parameterized LUT for `linear_to_srgb_ext` on `[0, 1]`
+/// (max error < 4e-8 across the entire curve above `0.0031308`).
+let linear_to_srgb_sqrt_lut_4097 : FixedArray[Double] = FixedArray::makei(
+  4097,
+  fn(i) {
+    let u = i.to_double() / 4096.0
+    1.055 * @math.pow(u * u, 1.0 / 2.4) - 0.055
+  },
+)
+
+///|
 fn srgb_to_linear_ext(c : Double) -> Double {
   let abs_c = c.abs()
   let v = if abs_c <= 0.04045 {
     abs_c / 12.92
+  } else if abs_c < 1.0 {
+    let scaled = abs_c * 4096.0
+    let idx = scaled.to_int()
+    if idx >= 4096 {
+      1.0
+    } else {
+      let frac = scaled - idx.to_double()
+      // SAFETY: 0 <= idx < 4096 so idx + 1 <= 4096 < 4097.
+      let y0 = srgb_to_linear_lut_4097.unsafe_get(idx)
+      y0 + (srgb_to_linear_lut_4097.unsafe_get(idx + 1) - y0) * frac
+    }
+  } else if abs_c == 1.0 {
+    1.0
   } else {
     @math.pow((abs_c + 0.055) / 1.055, 2.4)
   }
@@ -108,6 +141,19 @@ fn linear_to_srgb_ext(c : Double) -> Double {
   let abs_c = c.abs()
   let v = if abs_c <= 0.0031308 {
     abs_c * 12.92
+  } else if abs_c < 1.0 {
+    let scaled = abs_c.sqrt() * 4096.0
+    let idx = scaled.to_int()
+    if idx >= 4096 {
+      1.0
+    } else {
+      let frac = scaled - idx.to_double()
+      // SAFETY: 0 <= idx < 4096 so idx + 1 <= 4096 < 4097.
+      let y0 = linear_to_srgb_sqrt_lut_4097.unsafe_get(idx)
+      y0 + (linear_to_srgb_sqrt_lut_4097.unsafe_get(idx + 1) - y0) * frac
+    }
+  } else if abs_c == 1.0 {
+    1.0
   } else {
     1.055 * @math.pow(abs_c, 1.0 / 2.4) - 0.055
   }
@@ -454,6 +500,11 @@ pub fn WideColor::to_xyz_d65(self : WideColor) -> (Double, Double, Double) {
 pub fn WideColor::to_space(self : WideColor, target : ColorSpace) -> WideColor {
   if self.space == target {
     return self
+  }
+  match (self.space, target) {
+    (Srgb, ExtendedSrgb) | (ExtendedSrgb, Srgb) =>
+      return { ..self, space: target, }
+    _ => ()
   }
   let xyz = wide_to_xyz_d65_v(self)
   let x = xyz.x
