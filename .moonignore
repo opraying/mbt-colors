@@ -33,3 +33,4 @@ bench/
 *.yaml
 *.supp
 /scratchpad/
+/.github/
